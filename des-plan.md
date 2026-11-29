@@ -3,15 +3,15 @@
 Goal: implement freecores/des with fw-hdl as a process-level description,
 set up like fw-picorv32, and verify it side by side against the reference.
 
-## Status (2026-11-27)
+## Status (2026-11-29)
 
 | Step | State |
 |---|---|
 | 1. Skeleton: ivpm.yaml, flow.yaml, reference (ivpm, pinned), vectors, rv wrappers | done: `dfm run ref-smoke` passes (3 cases), `dfm run lint-rtl` runs |
-| 2. Class model `fw_des` (src/spl) and pin top (src/spl-rtl) | done: `dfm run spl-smoke` passes (2 cases); `dfm run smoke` runs all 5 |
+| 2. Class model `fw_des` (src/spl) and pin top (src/spl-rtl) | done, ported to the canonical API (fw-hdl-spec / rt-sv) 2026-11-29: `dfm run smoke` passes all 5 |
 | 3. Side-by-side bench (`*-eq-ao`, `*-eq-po`) | next |
-| 4. Lowering → `rtl` view, `rtl-eq` | |
-| 5. Synthesis QoR vs area_opt / perf_opt | |
+| 4. Lowering → `rtl` view, `rtl-eq` | replaced by [ppa-plan.md](ppa-plan.md) Q2: `run()` lowering from this project (fw-hdl `run-lowering-plan.md`); option A's hand-written shapes are no longer the deliverable |
+| 5. Synthesis QoR vs area_opt / perf_opt | [ppa-plan.md](ppa-plan.md) Q0-Q7 |
 | 6. Triple DES (des3) | later |
 
 The reference is not copied into the repo. ivpm fetches freecores/des into
@@ -37,8 +37,8 @@ protocols:
 - **perf_opt** (`des`, 16-stage pipeline). It has no valid and no stall. A
   block on `desIn` at edge E is on `desOut` after E+16.
 
-The fw-hdl design will present fw rv pins: a `fw_rv_target_xtor` on the
-request, a `fw_rv_initiator_xtor` on the response, named `<ep>`,
+The fw-hdl design will present std ready/valid pins (`fw_rv_if`, fw-hdl-spec
+std): a target on the request, an initiator on the response, named `<ep>`,
 `<ep>_valid`, `<ep>_ready`. With the references on the same pins:
 
 - one driver feeds the model and a reference identically, and the scoreboard
@@ -98,50 +98,71 @@ with a small `DEPTH` (≥17 for full rate).
 
 ## Step 2 (done): the class model
 
+Ported to the canonical API on 2026-11-29 (fw-hdl-spec, simulated on
+fw-hdl-rt-sv). fw-hdl's pre-2026-11 front end, its `src/` rv kit and the
+`fw.hdl.lower` flow are gone (fw-hdl branch `legacy`); nothing here uses them.
+
 - `src/spl/fw_des_spl_pkg.sv`: the FIPS 46 tables as `localparam` arrays
   (S-boxes flattened to `SBOX_T[512]`) and pure package functions `des_ip`,
   `des_fp`, `des_pc1`, `des_pc2`, `des_rot`, `des_f`. Constant-bound `for`
-  loops only, which is in the lowerable subset (and XLS's).
-- `src/spl/fw_des.svh`: `fw_des extends fw_component implements fw_runnable`,
-  `fw_port`s `req` (get, `des_req_t`) and `rsp` (put, `des_rsp_t`). `run()`
-  gets a request, runs the 16 rounds as one loop with no waits, and puts the
-  result. Decryption runs the key schedule backwards (rotate right by the
-  shift of round 17-r), so no subkeys are stored and `decrypt` travels with
-  each block.
-- `src/spl-rtl/fw_des_top.sv`: the des_*_rv pins, `fw_rv_target_xtor` /
-  `fw_rv_initiator_xtor`, and a hand-written bind class. The
-  `fw_root_bind_port` macro cannot be used here: the ports share their names
-  with the pins, and under Verilator a bare `req` in the bind class resolves
-  to the pin. The bind uses `this.req`.
+  loops only. Imports `fw_hdl_pkg` and `fw_hdl_std_pkg`.
+- `src/spl/fw_des.svh`: `fw_des extends fw_component implements fw_run_if`,
+  `` `fw_component_utils ``, `fw_port`s `req` (`fw_get_if #(des_req_t)`) and
+  `rsp` (`fw_put_if #(des_rsp_t)`) made with `create`. `run()` gets a request
+  through `req.get_if()`, runs the 16 rounds as one loop with no waits, and
+  puts the result. Decryption runs the key schedule backwards (rotate right
+  by the shift of round 17-r), so no subkeys are stored and `decrypt` travels
+  with each block.
+- `src/spl-rtl/fw_des_top.sv`: a class top `fw_des_top_c` (clock and reset
+  domains; reset driven from an `fw_input`; a mirror `req` and a bundle `rsp`
+  of std's `fw_rv_if`), with std's `fw_rv_get_ep` on `req` (`ready` only while
+  `fw_des` waits in `get`) and `fw_rv_initiator` on `rsp`. The module
+  `fw_des_top` keeps the des_*_rv pins and joins them to the class signals
+  with rt-sv's `fw_pin_bridge` (the clock pin drives the clock domain). It
+  calls rt-sv's internal `__fw_rt::elaborate`, as fw-hdl's wb_xtor mixed
+  bench does; rt-sv has no public entry yet. One instance per simulation.
 - `tests/spl/flow.yaml`: `spl-smoke` runs the reference smoke bench with
-  `DES_RV_DUT=fw_des_top`: random gaps and backpressure (1613 cycles for 652
-  blocks), and a no-gap stream with mixed directions (1308 cycles, about 2 a
-  block; the rate the sim transactors give a zero-time model, not a hardware
-  figure).
+  `DES_RV_DUT=fw_des_top`: random gaps and backpressure (1634 cycles for 652
+  blocks; 1613 on the old kit), and a no-gap stream with mixed directions
+  (1305 cycles; 1308 before), about 2 a block. That is the rate the sim
+  endpoints give a zero-time model, not a hardware figure.
 
-## Next: step 3, the side-by-side bench, then step 4
+## The canonical API and lowering (2026-11-29)
+
+Under fw-hdl-spec, `run()` is task code: simulation only. fe-sv lowers
+`step()`, `comb()` and `reset_state()`, and a `run()` only if it just hands
+off (`FW-E-EMIT-RUN` otherwise; `semantics/processes.md`, "Lowering").
+`fw_des`'s `run()` computes, so it cannot be lowered. Lowering untimed
+processes to a chosen shape is process synthesis
+(`fw-hdl/docs/design/process-synthesis.md`, S-steps), which is a plan with
+no code yet. The old route (`fw.hdl.lower.Lower` with schedule engines,
+used in fw-picorv32) was in the legacy front end.
+
+So the step-4 decision ("both shapes from the one process-level source") has
+no tool to run on today. **Open, for the user:**
+
+- **A (recommended).** Keep `fw_des` as the process-level reference model.
+  Write the two shapes as sync components against the canonical API, each
+  with std rv pins and `step()`/`comb()`: an iterative one (one round per
+  edge) and a 16-stage pipeline. Lower them with fe-sv (`Elaborate`
+  `lower: true`, `EmitSV`), check each against `fw_des` and the matching
+  reference, and get QoR. When process synthesis lands, its output is judged
+  against these.
+- **B.** Wait for process synthesis (S0–S3) and do steps 1–3 only for now.
+- **C.** Do the work in fw-hdl: make DES the first process-synthesis
+  example.
+
+Untested risks for A: fe-sv lowering package functions with `for` loops over
+`localparam` arrays (the permutations and S-boxes), and whether a 16-stage
+pipeline's state is better as signals or as fields.
+
+## Next: step 3, the side-by-side bench
 
 - `*-eq-ao` and `*-eq-po`: one bench drives the same request stream into
-  `fw_des_top` and one reference and compares the two response streams.
-- Step 4 risk: the rv kit `fw_des_top` uses (`fw-hdl/src/std/rv`) is the old
-  style: a task interface (`fw_rv_*_xtor_if.sv`) with a ring-buffer FIFO over
-  an unpacked `mem[]`, `int` counters and `$urandom_range` gap knobs, plus a
-  synthesizable `*_xtor_core.sv`. The FIFO and counters are on every path, so
-  `fw.hdl.lower.Lower` will probably reject it (untested). The Wishbone examples in
-  fw-hdl (`examples/wb_xtor`, `wb_initiator`) use the new style: endpoints over
-  task/sync crossings (`fw_rv_put_ep`/`fw_rv_get_ep`, or the canonical
-  `fw_rv_initiator`/`fw_rv_target` in fw-hdl-spec). Those lower only through
-  the sync/fe-sv emitters, not `Lower`, and not with a process like `fw_des`
-  behind them. No fw-hdl design doc schedules the rv kit's migration
-  (`sync-task-domains.md` says it is unaffected). The only path known to lower
-  with `Lower` today is fw-picorv32's: a FIFO-less, knob-free task interface
-  (`wb_initiator_xtor_if.sv`) beside the existing core. Open: fix this in
-  fw-hdl (update the rv kit) or locally in fw-des.
-- Shape control (decision below): `(* fw_ii=N *)` is read but not yet acted on.
-  Today the shape follows the waits: a `tick(1)` in the round loop gives one
-  round per cycle; no waits gives a combinational chain, which the `delay`
-  scheduling engine can cut into a pipeline. The model has no waits, so it
-  states neither shape.
+  `fw_des_top` and one reference and compares the two response streams. It
+  doesn't depend on the step-4 decision.
+- Shape control: `(* fw_ii=N *)` and the `tick(1)`-in-the-loop convention
+  belonged to the legacy lowering; neither means anything to fe-sv.
 
 ## Decisions (2026-11-27)
 
