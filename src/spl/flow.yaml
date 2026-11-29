@@ -1,10 +1,11 @@
 # The fw-hdl process-level model: fw_des_spl_pkg (tables, round helpers) and
-# the fw_des component (fw_des.svh, included through incdir '.').
+# the fw_des component (fw_des.svh, included through incdir '.'). Compiled
+# for simulation on fw-hdl-rt-sv: rt-sv's fw_hdl_pkg, then fw-hdl-spec's std.
 fragment:
   tasks:
   - name: fw-des-spl-pkg
     uses: std.FileSet
-    needs: [fw-hdl.hdl.sv-src, des-rv-pkg]
+    needs: [fw.hdl.rt.sv.fw_hdl_pkg, fw-hdl-spec.std-sv, des-rv-pkg]
     with:
       type: systemVerilogSource
       include: [fw_des_spl_pkg.sv]

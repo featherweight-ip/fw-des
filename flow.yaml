@@ -7,7 +7,7 @@
 #
 # Views (as fw-picorv32): `ref-ao` / `ref-po` (freecores des, area- and
 # performance-optimized, on ready/valid pins), `spl-rtl` (the fw-hdl class
-# model behind the rv kit pins), `rtl` (its lowered netlist), `tlm`. The
+# model on rt-sv, behind std's rv endpoints), `rtl` (its lowered netlist), `tlm`. The
 # side-by-side views (`*-eq`) put the model and a reference in one bench and
 # compare the response streams. The references and `spl-rtl` exist so far.
 package:
@@ -20,8 +20,8 @@ package:
   - project.dv.uvm
   - hdlsim
   - hdllint
-  - fw-hdl
-  - fw.hdl.lower
+  - fw-hdl-spec
+  - fw.hdl.rt.sv
 
   fragments:
   - src/ref/flow.yaml

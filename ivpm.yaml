@@ -10,10 +10,12 @@ package:
   default-dep-set: dev
 
   dep-sets:
-  # What a consumer of the IP needs: fw-hdl (its std ready/valid kit is the
-  # IP's interface; no separate protocol kit).
+  # What a consumer of the IP needs: fw-hdl, the umbrella that pulls in
+  # fw-hdl-spec (the API; its std ready/valid protocol is the IP's interface,
+  # no separate protocol kit), fw-hdl-rt-sv (simulation) and fw-hdl-fe-sv
+  # (elaboration and lowering).
   - name: use
-    description: fw-hdl; what a consuming project fetches.
+    description: fw-hdl and its canonical packages; what a consuming project fetches.
     deps:
     - name: fw-hdl
       url: https://github.com/featherweight-hdl/fw-hdl.git
@@ -71,6 +73,3 @@ package:
       src: gh-rls
       url: https://github.com/edapack/nextpnr-bin
       cache: true
-    # NOTE: fw-hdl's dfm plugin (packages/fw-hdl/python) is not at the repo
-    # root, so ivpm does not install it. Install it once by hand:
-    #   uv pip install --python packages/python/bin/python -e packages/fw-hdl/python

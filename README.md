@@ -1,8 +1,9 @@
 # fw-des
 
 DES ([freecores/des](https://github.com/freecores/des)) written with fw-hdl,
-following fw-picorv32: a process-level class model on fw-hdl ready/valid pins,
-verified side by side against the reference core.
+following fw-picorv32: a process-level class model, written against the
+canonical fw-hdl API (fw-hdl-spec) and simulated on fw-hdl-rt-sv, on
+ready/valid pins, verified side by side against the reference core.
 
 Plan, assessment and status: [des-plan.md](des-plan.md).
 
@@ -16,7 +17,7 @@ Plan, assessment and status: [des-plan.md](des-plan.md).
 - `tests/vectors/`: `gen_vectors.py` extracts the 326 known-answer vectors from the upstream bench into `des_vectors.svh` at build time.
 - `tests/ref/`: a self-checking ready/valid bench for the wrappers.
 - `src/spl/`: the fw-hdl process-level model (`fw_des`, `fw_des_spl_pkg`).
-- `src/spl-rtl/`: `fw_des_top`, the model on the wrappers' pins through the fw-hdl rv transactors.
+- `src/spl-rtl/`: `fw_des_top`, the model on the wrappers' pins through std's rv endpoints (`fw_rv_get_ep`, `fw_rv_initiator`) and rt-sv's `fw_pin_bridge`.
 - `tests/spl/`: the same bench on `fw_des_top`.
 
 ## Running

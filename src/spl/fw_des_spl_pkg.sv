@@ -9,7 +9,7 @@
 
 package fw_des_spl_pkg;
     import fw_hdl_pkg::*;
-    import fw_std_pkg::*;
+    import fw_hdl_std_pkg::*;
     import des_rv_pkg::*;
 
     // Initial permutation.

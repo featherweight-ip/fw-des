@@ -1,9 +1,10 @@
-# fw_des behind the rv kit transactors, on the reference wrappers' pins.
+# fw_des behind std's ready/valid endpoints, on the reference wrappers' pins
+# (fw_pin_bridge joins the rt-sv class signals to the module's pins).
 fragment:
   tasks:
   - name: fw-des-top
     uses: std.FileSet
-    needs: [spl, fw-hdl.hdl.rv-src]
+    needs: [spl]
     with:
       type: systemVerilogSource
       include: [fw_des_top.sv]
