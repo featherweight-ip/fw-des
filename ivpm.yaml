@@ -1,0 +1,76 @@
+$schema: https://fvutils.github.io/ivpm/ivpm.schema.json
+
+package:
+  name: fw-des
+  version: "0.1.0"
+  description: >-
+    DES written with fw-hdl, verified side by side against the freecores DES
+    core (area- and performance-optimized) through ready/valid streams.
+  license: Apache-2.0
+  default-dep-set: dev
+
+  dep-sets:
+  # What a consumer of the IP needs: fw-hdl (its std ready/valid kit is the
+  # IP's interface; no separate protocol kit).
+  - name: use
+    description: fw-hdl; what a consuming project fetches.
+    deps:
+    - name: fw-hdl
+      url: https://github.com/featherweight-hdl/fw-hdl.git
+      dep-set: default-dev
+
+  # Building, verifying, lowering and synthesizing the IP, against the
+  # reference core.
+  - name: dev
+    description: The use set plus the reference, the flow and tools.
+    uses: [use]
+    deps:
+    - name: fw-hdl
+      url: https://github.com/featherweight-hdl/fw-hdl.git
+      dep-set: default-dev
+
+    # Reference
+    - name: des
+      description: freecores/des, the reference core (area_opt and perf_opt) and its bench vectors.
+      doc: |
+        Pinned to a commit: the repository has no tags. src/ref/flow.yaml
+        derives the copy the benches compile (src/ref/gen_sim.py) and
+        tests/vectors the known-answer vectors, both at build time.
+      url: https://github.com/freecores/des.git
+      commit: 6f7865564a0cad10868ccd1d9988043c938fec6b
+      cache: true
+
+    # Flow
+    - name: dv-flow-mgr
+      url: https://github.com/dv-flow/dv-flow-mgr.git
+      dep-set: default-dev
+    - name: dv-flow-libproject
+      url: https://github.com/dv-flow/dv-flow-libproject.git
+      dep-set: default-dev
+    - name: dv-flow-libhdlsim
+      url: https://github.com/dv-flow/dv-flow-libhdlsim.git
+      dep-set: default-dev
+    - name: dv-flow-libhdltest
+      url: https://github.com/dv-flow/dv-flow-libhdltest.git
+      dep-set: default-dev
+    - name: dv-flow-libhdllint
+      url: https://github.com/dv-flow/dv-flow-libhdllint.git
+      dep-set: default-dev
+
+    # Tools
+    - name: verilator
+      src: gh-rls
+      url: https://github.com/edapack/verilator-bin
+      cache: true
+    - name: yosys
+      src: gh-rls
+      url: https://github.com/edapack/yosys-bin
+      cache: true
+      dep-set: default
+    - name: nextpnr
+      src: gh-rls
+      url: https://github.com/edapack/nextpnr-bin
+      cache: true
+    # NOTE: fw-hdl's dfm plugin (packages/fw-hdl/python) is not at the repo
+    # root, so ivpm does not install it. Install it once by hand:
+    #   uv pip install --python packages/python/bin/python -e packages/fw-hdl/python

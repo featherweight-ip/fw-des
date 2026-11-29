@@ -1,0 +1,46 @@
+# The model on its pins (spl-rtl, fw_des_top) through the reference smoke
+# bench (tests/ref/des_rv_smoke_tb.sv): every known-answer vector, both
+# directions, random gaps and backpressure, then a no-gap stream with the
+# direction mixed per block.
+#
+#   dfm run spl-smoke
+fragment:
+  tasks:
+  - name: spl-tb
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      base: ../ref
+      include: [des_rv_smoke_tb.sv]
+      defines: [DES_RV_DUT=fw_des_top]
+
+  - name: spl-img
+    uses: hdlsim.vlt.SimImage
+    needs: [spl-rtl, des-vectors, spl-tb]
+    with:
+      top: [des_rv_smoke_tb]
+
+  - name: spl-smoke-run
+    uses: hdlsim.vlt.SimRun
+    needs: [spl-img]
+  - name: spl-smoke-chk
+    uses: hdlsim.SimCheck
+    needs: [spl-smoke-run]
+    with: {name: spl-smoke}
+
+  - name: spl-stream-run
+    uses: hdlsim.vlt.SimRun
+    needs: [spl-img]
+    with:
+      plusargs:
+      - valid_pct=100
+      - ready_pct=100
+  - name: spl-stream-chk
+    uses: hdlsim.SimCheck
+    needs: [spl-stream-run]
+    with: {name: spl-stream}
+
+  - root: spl-smoke
+    passthrough: all
+    consumes: none
+    needs: [spl-smoke-chk, spl-stream-chk]

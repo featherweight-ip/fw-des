@@ -1,0 +1,13 @@
+# The known-answer vectors from the freecores bench, as an include
+# (des_vectors.svh: DES_NVEC, DES_VEC), generated from packages/des.
+fragment:
+  tasks:
+  - name: des-vectors
+    shell: bash
+    produces:
+    - type: std.FileSet
+      filetype: systemVerilogInclude
+    run: |
+      set -e
+      python3 $TASK_SRCDIR/gen_vectors.py "${{ env.IVPM_PACKAGES }}/des" des_vectors.svh
+      dfm-out fileset --filetype systemVerilogInclude --basedir . --incdir . des_vectors.svh

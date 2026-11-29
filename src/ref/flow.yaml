@@ -1,0 +1,55 @@
+# Reference: freecores/des, fetched by ivpm (packages/des, pinned in
+# ivpm.yaml) and wrapped onto ready/valid pins. The benches compile a derived
+# copy that gen_sim.py writes into the task's rundir (see its docstring and
+# UPSTREAM.md). area_opt and perf_opt both define `des` and `key_sel`, so a
+# compile takes one of them:
+#   ref-ao   area-optimized, iterative (17 cycles a block): des_ao_rv
+#   ref-po   performance-optimized, 16-stage pipeline: des_po_rv
+fragment:
+  tasks:
+  - name: des-rv-pkg
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      include: [des_rv_pkg.sv]
+
+  - name: des-ao-core
+    shell: bash
+    produces:
+    - type: std.FileSet
+      filetype: verilogSource
+    run: |
+      set -e
+      files=$(python3 $TASK_SRCDIR/gen_sim.py "${{ env.IVPM_PACKAGES }}/des" ao)
+      dfm-out fileset --filetype verilogSource --basedir . $files
+
+  # area_opt/des.v instantiates `key_sel`; area_opt/key_sel.v defines `key_selh`.
+  - name: des-ao-shim
+    uses: std.FileSet
+    with:
+      type: verilogSource
+      include: [des_ao_key_sel.v]
+
+  - name: des-po-core
+    shell: bash
+    produces:
+    - type: std.FileSet
+      filetype: verilogSource
+    run: |
+      set -e
+      files=$(python3 $TASK_SRCDIR/gen_sim.py "${{ env.IVPM_PACKAGES }}/des" po)
+      dfm-out fileset --filetype verilogSource --basedir . $files
+
+  - export: ref-ao
+    uses: std.FileSet
+    needs: [des-rv-pkg, des-ao-core, des-ao-shim]
+    with:
+      type: systemVerilogSource
+      include: [des_ao_rv.sv]
+
+  - export: ref-po
+    uses: std.FileSet
+    needs: [des-rv-pkg, des-po-core]
+    with:
+      type: systemVerilogSource
+      include: [des_po_rv.sv]

@@ -1,0 +1,58 @@
+# dv-flow (dfm) project file for fw-des.
+#
+#   dfm run smoke       The smoke cases.
+#   dfm run ref-smoke   The reference wrappers against the known-answer vectors.
+#   dfm run spl-smoke   The fw-hdl model (spl-rtl) against the same vectors.
+#   dfm run lint-rtl    Verilator lint of the RTL.
+#
+# Views (as fw-picorv32): `ref-ao` / `ref-po` (freecores des, area- and
+# performance-optimized, on ready/valid pins), `spl-rtl` (the fw-hdl class
+# model behind the rv kit pins), `rtl` (its lowered netlist), `tlm`. The
+# side-by-side views (`*-eq`) put the model and a reference in one bench and
+# compare the response streams. The references and `spl-rtl` exist so far.
+package:
+  name: org.fwip.des
+
+  uses: project.dv.uvm
+  package-map: "${{ env.IVPM_PACKAGES }}/dv-flow-package-map.yaml"
+
+  imports:
+  - project.dv.uvm
+  - hdlsim
+  - hdllint
+  - fw-hdl
+  - fw.hdl.lower
+
+  fragments:
+  - src/ref/flow.yaml
+  - tests/vectors/flow.yaml
+  - tests/ref/flow.yaml
+  - src/spl/flow.yaml
+  - src/spl-rtl/flow.yaml
+  - tests/spl/flow.yaml
+
+  tasks:
+  # Until the lowered netlist exists, the RTL slot holds the area-optimized
+  # reference.
+  - override: src-rtl
+    needs: [ref-ao]
+
+  # Lint each reference on its own (they share module names).
+  - name: lint-ref-ao
+    uses: hdllint.Rtl
+    needs: [ref-ao]
+    with:
+      top: [des_ao_rv]
+  - name: lint-ref-po
+    uses: hdllint.Rtl
+    needs: [ref-po]
+    with:
+      top: [des_po_rv]
+  - override: lint-rtl
+    needs: [lint-ref-ao, lint-ref-po]
+
+  - override: tests
+    needs: [ref-smoke, spl-smoke]
+
+  - override: smoke
+    needs: [ref-smoke, spl-smoke]

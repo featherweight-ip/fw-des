@@ -1,0 +1,67 @@
+# The reference wrappers on their own: every known-answer vector
+# (tests/vectors, des-vectors) through des_ao_rv and des_po_rv, both directions,
+# with random gaps and backpressure (des_rv_smoke_tb.sv).
+#
+#   dfm run ref-smoke
+fragment:
+  tasks:
+  - name: ref-tb-ao
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      include: [des_rv_smoke_tb.sv]
+      defines: [DES_RV_DUT=des_ao_rv]
+
+  - name: ref-tb-po
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      include: [des_rv_smoke_tb.sv]
+      defines: [DES_RV_DUT=des_po_rv]
+
+  - name: ref-ao-img
+    uses: hdlsim.vlt.SimImage
+    needs: [ref-ao, des-vectors, ref-tb-ao]
+    with:
+      top: [des_rv_smoke_tb]
+
+  - name: ref-po-img
+    uses: hdlsim.vlt.SimImage
+    needs: [ref-po, des-vectors, ref-tb-po]
+    with:
+      top: [des_rv_smoke_tb]
+
+  - name: ref-ao-smoke-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-ao-img]
+  - name: ref-ao-smoke
+    uses: hdlsim.SimCheck
+    needs: [ref-ao-smoke-run]
+    with: {name: ref-ao-smoke}
+
+  - name: ref-po-smoke-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-po-img]
+  - name: ref-po-smoke
+    uses: hdlsim.SimCheck
+    needs: [ref-po-smoke-run]
+    with: {name: ref-po-smoke}
+
+  # One direction at a time, no gaps: des_po_rv streams a block a cycle.
+  - name: ref-po-stream-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-po-img]
+    with:
+      plusargs:
+      - grouped
+      - valid_pct=100
+      - ready_pct=100
+  - name: ref-po-stream
+    uses: hdlsim.SimCheck
+    needs: [ref-po-stream-run]
+    with: {name: ref-po-stream}
+
+  - root: ref-smoke
+    passthrough: all
+    consumes: none
+    needs: [ref-ao-smoke, ref-po-smoke, ref-po-stream]

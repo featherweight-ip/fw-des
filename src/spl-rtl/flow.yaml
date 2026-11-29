@@ -1,0 +1,13 @@
+# fw_des behind the rv kit transactors, on the reference wrappers' pins.
+fragment:
+  tasks:
+  - name: fw-des-top
+    uses: std.FileSet
+    needs: [spl, fw-hdl.hdl.rv-src]
+    with:
+      type: systemVerilogSource
+      include: [fw_des_top.sv]
+
+  - export: spl-rtl
+    uses: std.FileSet
+    needs: [fw-des-top]
