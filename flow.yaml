@@ -3,13 +3,23 @@
 #   dfm run smoke       The smoke cases.
 #   dfm run ref-smoke   The reference wrappers against the known-answer vectors.
 #   dfm run spl-smoke   The fw-hdl model (spl-rtl) against the same vectors.
+#   dfm run eq          fw_des_top side by side with each reference.
 #   dfm run lint-rtl    Verilator lint of the RTL.
+#   dfm run -j 4 syn-ecp5   ECP5 synthesis + place and route of the references
+#                      (syn/flow.yaml, ppa-plan.md Q0).
+#   dfm run q1          The lowered round datapath (tests/q1, ppa-plan.md Q1)
+#                      against the vectors; `dfm run -j 4 syn-q1` measures it.
+#   dfm run rtl-eq      fw_des::run() lowered as written (src/rtl, the `rtl`
+#                      view; ppa-plan.md Q2) side by side with each reference
+#                      and with fw_des_top; `dfm run -j 4 syn-q2` measures it.
 #
 # Views (as fw-picorv32): `ref-ao` / `ref-po` (freecores des, area- and
 # performance-optimized, on ready/valid pins), `spl-rtl` (the fw-hdl class
 # model on rt-sv, behind std's rv endpoints), `rtl` (its lowered netlist), `tlm`. The
 # side-by-side views (`*-eq`) put the model and a reference in one bench and
-# compare the response streams. The references and `spl-rtl` exist so far.
+# compare the response streams. The references, `spl-rtl`, `rtl` (and
+# `rtl-rpc<N>`, one per rounds_per_cycle) and the `spl-eq-*`/`rtl-eq-*`
+# benches exist so far.
 package:
   name: org.fwip.des
 
@@ -22,6 +32,8 @@ package:
   - hdllint
   - fw-hdl-spec
   - fw.hdl.rt.sv
+  - fw.hdl.fe.sv
+  - synth.yosys
 
   fragments:
   - src/ref/flow.yaml
@@ -29,13 +41,16 @@ package:
   - tests/ref/flow.yaml
   - src/spl/flow.yaml
   - src/spl-rtl/flow.yaml
+  - src/rtl/flow.yaml
   - tests/spl/flow.yaml
+  - tests/eq/flow.yaml
+  - tests/q1/flow.yaml
+  - syn/flow.yaml
 
   tasks:
-  # Until the lowered netlist exists, the RTL slot holds the area-optimized
-  # reference.
+  # The RTL slot holds the lowered fw_des (src/rtl, rounds_per_cycle 0).
   - override: src-rtl
-    needs: [ref-ao]
+    needs: [rtl]
 
   # Lint each reference on its own (they share module names).
   - name: lint-ref-ao
@@ -52,7 +67,7 @@ package:
     needs: [lint-ref-ao, lint-ref-po]
 
   - override: tests
-    needs: [ref-smoke, spl-smoke]
+    needs: [ref-smoke, spl-smoke, eq, q1, rtl-eq]
 
   - override: smoke
-    needs: [ref-smoke, spl-smoke]
+    needs: [ref-smoke, spl-smoke, eq, q1, rtl-eq-smoke]

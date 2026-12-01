@@ -164,5 +164,20 @@ package fw_des_spl_pkg;
         return y;
     endfunction
 
+    // One step of the key schedule before round i (0..15). Encryption rotates
+    // C and D left by SHIFT_T[i]. Decryption runs the schedule backwards:
+    // C16/D16 equal C0/D0 (the shifts sum to 28), so round i rotates right
+    // by the shift of round 16-i, and round 0 not at all.
+    function automatic bit [55:0] des_ks_step(bit [55:0] cd, int i, bit decrypt);
+        if (!decrypt) return des_rot(cd, SHIFT_T[i], 1'b0);
+        if (i == 0)   return cd;
+        return des_rot(cd, SHIFT_T[16 - i], 1'b1);
+    endfunction
+
+    // One Feistel round on {L, R} with subkey k: {R, L ^ f(R, k)}.
+    function automatic bit [63:0] des_round(bit [63:0] lr, bit [47:0] k);
+        return {lr[31:0], lr[63:32] ^ des_f(lr[31:0], k)};
+    endfunction
+
     `include "fw_des.svh"
 endpackage

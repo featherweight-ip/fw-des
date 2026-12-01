@@ -58,6 +58,9 @@ package:
     - name: dv-flow-libhdllint
       url: https://github.com/dv-flow/dv-flow-libhdllint.git
       dep-set: default-dev
+    - name: dv-flow-libsynth
+      url: https://github.com/dv-flow/dv-flow-libsynth.git
+      dep-set: default-dev
 
     # Tools
     - name: verilator

@@ -1,0 +1,675 @@
+# yaml-language-server: $schema=https://dv-flow.github.io/flow.dv.schema.json
+#
+# ECP5 measurement flow (ppa-plan.md Q0, §2): yosys synth_lattice -family ecp5
+# and nextpnr-ecp5 (LFE5U-85F, speed 6 and 8, three seeds each), as
+# fw-picorv32's syn/flow.yaml. Each design is synthesized on its own pins, with
+# no wrapper: the ready/valid wrappers use 190 pins, which the CABGA381
+# package holds. The two freecores variants define the same modules, so each
+# synthesis reads only one of them.
+#   dfm run -j 4 syn-ecp5   every design, then results.md/results.json
+#   dfm run syn-<d>-pnr     one design: ref-ao, ref-po, ref-po-ff, bare-ao, bare-po
+#   dfm run -j 4 syn-q1     ppa-plan Q1's lowered round datapath (tests/q1)
+#   dfm run -j 4 syn-q2     ppa-plan Q2: fw_des::run() lowered as written
+#                           (src/rtl), rounds_per_cycle 0 and 1
+#   dfm run -j 4 syn-algo   synthesis-algorithms-plan corpus (see syn-algo below)
+#   dfm run -f charact-ecp5 refit zuspec-synth's ECP5 delay models (B1)
+#   dfm run -j 4 syn-q3     ppa-plan Q3: the iterative shape (rounds_per_cycle
+#                           1) against ref-ao, and with its inputs registered
+#
+#   ref-ao      des_ao_rv: area_opt on ready/valid, 17 cycles a block
+#   ref-po      des_po_rv: perf_opt on ready/valid, its 32x64 FIFO where yosys
+#               maps it (distributed RAM)
+#   ref-po-ff   the same with no block or distributed RAM: the FIFO in
+#               flip-flops, to compare with a stall-based fw pipeline
+#   bare-ao     area_opt's `des` alone (roundSel from pins, 16 cycles a block):
+#               a floor, not a target
+#   bare-po     perf_opt's `des` alone (no valid, no stall): a floor
+fragment:
+  tasks:
+  - name: Pnr
+    desc: nextpnr-ecp5 over speed grades and seeds (pnr.py)
+    consumes:
+    - filetype: yosysNetlist
+    - filetype: yosysStat
+    passthrough: none
+    with:
+      design:
+        type: str
+        value: ""
+      # Cycles from one block's acceptance to the next, at full rate: gives
+      # Mblocks/s and LUT4 x ns a block in the results.
+      cpb:
+        type: int
+        value: 0
+      device:
+        type: str
+        value: 85k
+      fpga_package:
+        type: str
+        value: CABGA381
+      freq:
+        type: int
+        value: 100
+      speeds:
+        type: list
+        value: [6, 8]
+      seeds:
+        type: list
+        value: [1, 2, 3]
+      jobs:
+        # nextpnr processes per Pnr task (each --threads 1). With dfm -j N,
+        # up to N * jobs run at once.
+        type: int
+        value: 2
+      args:
+        type: list
+        value: []
+    shell: pytask
+    run: pnr.py::Pnr
+
+  - name: Results
+    desc: The table of every Pnr result (pnr.py)
+    consumes:
+    - filetype: pnrResult
+    passthrough: none
+    shell: pytask
+    run: pnr.py::Results
+
+  # synthesis-algorithms-plan B1: refit zuspec-synth's ECP5 delay models
+  # (zuspec.synth.proc.charact, ~10 s a speed). Writes ecp5-s6.json and
+  # ecp5-s8.json in the rundir; copy them to zuspec-synth
+  # src/zuspec/synth/proc/models/ to change the built-ins.
+  - name: charact-ecp5
+    desc: Operator delays and areas on ECP5, speed 6 and 8, five seeds
+    shell: bash
+    run: |
+      set -e
+      for sp in 6 8; do
+        python3 -m zuspec.synth.proc.charact -j 16 --speed $sp --seeds 1,2,3,4,5 \
+          -w work-s$sp -o . > charact-s$sp.log 2>&1
+      done
+
+  # The bare cores: the derived freecores sources without a wrapper.
+  - name: syn-bare-ao-src
+    passthrough: all
+    consumes: none
+    needs: [des-ao-core, des-ao-shim]
+  - name: syn-bare-po-src
+    passthrough: all
+    consumes: none
+    needs: [des-po-core]
+
+  - name: syn-ref-ao-synth
+    uses: synth.yosys.Synth
+    needs: [ref-ao]
+    with:
+      target: ecp5
+      top: des_ao_rv
+      sim_netlist: false
+      warnings: false
+  - name: syn-ref-ao-pnr
+    uses: Pnr
+    needs: [syn-ref-ao-synth]
+    with:
+      design: ref-ao
+      cpb: 17
+
+  - name: syn-ref-po-synth
+    uses: synth.yosys.Synth
+    needs: [ref-po]
+    with:
+      target: ecp5
+      top: des_po_rv
+      sim_netlist: false
+      warnings: false
+  - name: syn-ref-po-pnr
+    uses: Pnr
+    needs: [syn-ref-po-synth]
+    with:
+      design: ref-po
+      cpb: 1
+
+  - name: syn-ref-po-ff-synth
+    uses: synth.yosys.Synth
+    needs: [ref-po]
+    with:
+      target: ecp5
+      top: des_po_rv
+      bram: false
+      synth_args: [-nolutram]
+      sim_netlist: false
+      warnings: false
+  - name: syn-ref-po-ff-pnr
+    uses: Pnr
+    needs: [syn-ref-po-ff-synth]
+    with:
+      design: ref-po-ff
+      cpb: 1
+
+  - name: syn-bare-ao-synth
+    uses: synth.yosys.Synth
+    needs: [syn-bare-ao-src]
+    with:
+      target: ecp5
+      top: des
+      sim_netlist: false
+      warnings: false
+  - name: syn-bare-ao-pnr
+    uses: Pnr
+    needs: [syn-bare-ao-synth]
+    with:
+      design: bare-ao
+      cpb: 16
+
+  - name: syn-bare-po-synth
+    uses: synth.yosys.Synth
+    needs: [syn-bare-po-src]
+    with:
+      target: ecp5
+      top: des
+      sim_netlist: false
+      warnings: false
+  - name: syn-bare-po-pnr
+    uses: Pnr
+    needs: [syn-bare-po-synth]
+    with:
+      design: bare-po
+      cpb: 1
+
+  - name: syn-ecp5
+    uses: Results
+    needs: [syn-ref-ao-pnr, syn-ref-po-pnr, syn-ref-po-ff-pnr, syn-bare-ao-pnr, syn-bare-po-pnr]
+
+  # ppa-plan Q1 (tests/q1): the modules emitted from des_q1_pkg.
+  #   q1-perm   des_q1_perm: IP, FP, PC-1, PC-2 (must be 0 cells)
+  #   q1-f      des_q1_f: des_round, against ref-f (freecores' crp + XOR)
+  #   q1-round  des_q1_round: one round a cycle, no IP/FP/PC-1
+  #   q1-iter   q1_top: the full iterative core, against bare-ao
+  - name: q1-ref-f-src
+    uses: std.FileSet
+    needs: [des-po-core]
+    with:
+      type: verilogSource
+      base: ../tests/q1/ref
+      include: [des_q1_ref_f.v]
+
+  - name: syn-q1-perm-synth
+    uses: synth.yosys.Synth
+    needs: [q1-top-emit]
+    with: {target: ecp5, top: des_q1_perm, sim_netlist: false, warnings: false}
+  # 408 pins, more than the package has: synthesis only (its stat.json).
+  # q1-f and ref-f are combinational (no timed paths): synthesis only too.
+
+  - name: syn-q1-f-synth
+    uses: synth.yosys.Synth
+    needs: [q1-f-emit]
+    with: {target: ecp5, top: des_q1_f, sim_netlist: false, warnings: false}
+
+  - name: syn-ref-f-synth
+    uses: synth.yosys.Synth
+    needs: [q1-ref-f-src]
+    with: {target: ecp5, top: des_q1_ref_f, sim_netlist: false, warnings: false}
+
+  - name: syn-q1-round-synth
+    uses: synth.yosys.Synth
+    needs: [q1-top-emit]
+    with: {target: ecp5, top: des_q1_round, sim_netlist: false, warnings: false}
+  - name: syn-q1-round-pnr
+    uses: Pnr
+    needs: [syn-q1-round-synth]
+    with: {design: q1-round, cpb: 17}
+
+  - name: syn-q1-iter-synth
+    uses: synth.yosys.Synth
+    needs: [q1-top-emit]
+    with: {target: ecp5, top: q1_top, sim_netlist: false, warnings: false}
+  - name: syn-q1-iter-pnr
+    uses: Pnr
+    needs: [syn-q1-iter-synth]
+    with: {design: q1-iter, cpb: 17}
+
+  - root: syn-q1
+    uses: Results
+    needs: [syn-q1-perm-synth, syn-q1-f-synth, syn-ref-f-synth, syn-q1-round-pnr, syn-q1-iter-pnr,
+            syn-bare-ao-pnr]
+
+  # ppa-plan Q2 (src/rtl): fw_des::run() lowered as written, on the
+  # reference pins (fw_des_rtl, as ref-ao's des_ao_rv), against ref-ao and
+  # Q1's step()-written iterative core.
+  #   q2-rpc0       rounds_per_cycle 0: the 16 rounds in one cycle, 2 cycles a block
+  #   q2-rpc1       rounds_per_cycle 1: a round a cycle, 17 cycles a block
+  #   q2-rpc1-opt   the same with zuspec-synth's netlist optimizer on (EmitSV run_optimize)
+  - name: syn-q2-rpc0-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc0]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-q2-rpc0-pnr
+    uses: Pnr
+    needs: [syn-q2-rpc0-synth]
+    with: {design: q2-rpc0, cpb: 2}
+
+  - name: syn-q2-rpc1-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc1]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-q2-rpc1-pnr
+    uses: Pnr
+    needs: [syn-q2-rpc1-synth]
+    with: {design: q2-rpc1, cpb: 17}
+
+  - name: syn-q2-rpc1-opt-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc1-opt]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-q2-rpc1-opt-pnr
+    uses: Pnr
+    needs: [syn-q2-rpc1-opt-synth]
+    with: {design: q2-rpc1-opt, cpb: 17}
+
+  - root: syn-q2
+    uses: Results
+    needs: [syn-q2-rpc0-pnr, syn-q2-rpc1-pnr, syn-q2-rpc1-opt-pnr, syn-ref-ao-pnr,
+            syn-q1-iter-pnr]
+
+  # ppa-plan Q3: the iterative shape (rounds_per_cycle 1, src/rtl's
+  # rtl-rpc1 view: the same lowering as syn-q2-rpc1, with the packages'
+  # Q3 lowering) against ref-ao and Q1's step()-written core. The *-inreg
+  # designs put flip-flops on the input pins (q3_inreg.sv, measurement
+  # only), so the pin-to-register paths are timed too: the lowered get's
+  # cycle carries round 1 from `req`.
+  #   q3-rpc1         rounds_per_cycle 1, 17 cycles a block
+  #   q3-rpc1-opt     the same with zuspec-synth's netlist optimizer on
+  #   q3-rpc1-inreg   q3-rpc1 behind registered inputs
+  #   ref-ao-inreg    ref-ao behind registered inputs
+  - name: q3-inreg-src
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      include: [q3_inreg.sv]
+
+  - name: syn-q3-rpc1-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc1]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-q3-rpc1-pnr
+    uses: Pnr
+    needs: [syn-q3-rpc1-synth]
+    with: {design: q3-rpc1, cpb: 17}
+
+  - name: syn-q3-rpc1-opt-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc1-opt]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-q3-rpc1-opt-pnr
+    uses: Pnr
+    needs: [syn-q3-rpc1-opt-synth]
+    with: {design: q3-rpc1-opt, cpb: 17}
+
+  - name: syn-q3-rpc1-inreg-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc1, q3-inreg-src]
+    with: {target: ecp5, top: q3_inreg_rtl, sim_netlist: false, warnings: false}
+  - name: syn-q3-rpc1-inreg-pnr
+    uses: Pnr
+    needs: [syn-q3-rpc1-inreg-synth]
+    with: {design: q3-rpc1-inreg, cpb: 17}
+
+  - name: syn-ref-ao-inreg-synth
+    uses: synth.yosys.Synth
+    needs: [ref-ao, q3-inreg-src]
+    with: {target: ecp5, top: q3_inreg_ao, sim_netlist: false, warnings: false}
+  - name: syn-ref-ao-inreg-pnr
+    uses: Pnr
+    needs: [syn-ref-ao-inreg-synth]
+    with: {design: ref-ao-inreg, cpb: 17}
+
+  - root: syn-q3
+    uses: Results
+    needs: [syn-q3-rpc1-pnr, syn-q3-rpc1-opt-pnr, syn-q3-rpc1-inreg-pnr, syn-ref-ao-pnr,
+            syn-ref-ao-inreg-pnr, syn-q1-iter-pnr]
+
+  # synthesis-algorithms-plan.md §2.2: the corpus every algorithm step is
+  # measured on (src/rtl views; cycles a block = 16/rounds_per_cycle + 1,
+  # rpc0 2), plus Q1's hand-shaped iterative core. syn/qor_table.py reads the
+  # Results and the dfm trace (lowering time) and prints a results-algo.md row.
+  #   dfm run -f -j 4 syn-algo         the corpus
+  #   dfm run -f -j 4 syn-algo-fixoff  rpc1 with each Q3 fix off in turn
+  #   python syn/qor_table.py [--fixoff]
+  - name: syn-algo-rpc1-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc1]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc1-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc1-synth]
+    with: {design: rpc1, cpb: 17}
+
+  - name: syn-algo-rpc1-opt-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc1-opt]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc1-opt-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc1-opt-synth]
+    with: {design: rpc1-opt, cpb: 17}
+
+  - name: syn-algo-rpc2-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc2]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc2-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc2-synth]
+    with: {design: rpc2, cpb: 9}
+
+  - name: syn-algo-rpc4-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc4]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc4-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc4-synth]
+    with: {design: rpc4, cpb: 5}
+
+  - name: syn-algo-rpc8-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc8]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc8-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc8-synth]
+    with: {design: rpc8, cpb: 3}
+
+  - name: syn-algo-rpc0-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc0]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc0-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc0-synth]
+    with: {design: rpc0, cpb: 2}
+
+  # ppa-plan Q5 (plan D1.4): rpc1..rpc8 behind registered inputs (q3_inreg.sv,
+  # measurement only), so the pin-to-register paths are timed.
+  - name: syn-algo-rpc1-inreg-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc1, q3-inreg-src]
+    with: {target: ecp5, top: q3_inreg_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc1-inreg-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc1-inreg-synth]
+    with: {design: rpc1-inreg, cpb: 17}
+  - name: syn-algo-rpc2-inreg-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc2, q3-inreg-src]
+    with: {target: ecp5, top: q3_inreg_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc2-inreg-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc2-inreg-synth]
+    with: {design: rpc2-inreg, cpb: 9}
+  - name: syn-algo-rpc4-inreg-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc4, q3-inreg-src]
+    with: {target: ecp5, top: q3_inreg_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc4-inreg-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc4-inreg-synth]
+    with: {design: rpc4-inreg, cpb: 5}
+  - name: syn-algo-rpc8-inreg-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc8, q3-inreg-src]
+    with: {target: ecp5, top: q3_inreg_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc8-inreg-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc8-inreg-synth]
+    with: {design: rpc8-inreg, cpb: 3}
+  # rpc0 the same way: yosys alone takes ~1 h.
+  - name: syn-algo-rpc0-inreg-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc0, q3-inreg-src]
+    with: {target: ecp5, top: q3_inreg_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc0-inreg-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc0-inreg-synth]
+    with: {design: rpc0-inreg, cpb: 2}
+
+  # The optimizer on rpc4 and rpc0 (A6b).
+  - name: syn-algo-rpc4-opt-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc4-opt]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc4-opt-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc4-opt-synth]
+    with: {design: rpc4-opt, cpb: 5}
+
+  - name: syn-algo-rpc0-opt-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc0-opt]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc0-opt-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc0-opt-synth]
+    with: {design: rpc0-opt, cpb: 2}
+
+  # X1.3e.4: run() built by XLS (zuspec-be-xls, one stage) and spliced into
+  # the emitted SV, against our own lowering. XLS unrolls all 16 rounds, so
+  # rpc1-xls is a whole DES per cycle: compare it with rpc0.
+  #   dfm run -j 4 syn-xls
+  - name: syn-xls-rpc1-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc1-xls]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-xls-rpc1-pnr
+    uses: Pnr
+    needs: [syn-xls-rpc1-synth]
+    with: {design: rpc1-xls, cpb: 1}
+
+  - name: syn-xls-q1-round-synth
+    uses: synth.yosys.Synth
+    needs: [q1-top-emit-xls]
+    with: {target: ecp5, top: des_q1_round, sim_netlist: false, warnings: false}
+  - name: syn-xls-q1-round-pnr
+    uses: Pnr
+    needs: [syn-xls-q1-round-synth]
+    with: {design: q1-round-xls, cpb: 17}
+
+  - root: syn-xls
+    uses: Results
+    needs: [syn-xls-rpc1-pnr, syn-xls-q1-round-pnr, syn-q1-round-pnr]
+
+  - root: syn-algo
+    uses: Results
+    needs: [syn-algo-rpc1-pnr, syn-algo-rpc1-opt-pnr, syn-algo-rpc2-pnr, syn-algo-rpc4-pnr, syn-algo-rpc8-pnr, syn-algo-rpc0-pnr,
+            syn-algo-rpc4-opt-pnr, syn-algo-rpc0-opt-pnr,
+            syn-q1-iter-pnr]
+
+  - name: syn-algo-rpc1-no1a-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc1-no1a]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc1-no1a-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc1-no1a-synth]
+    with: {design: rpc1-no1a, cpb: 17}
+
+  - name: syn-algo-rpc1-no1b-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc1-no1b]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc1-no1b-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc1-no1b-synth]
+    with: {design: rpc1-no1b, cpb: 17}
+
+  - name: syn-algo-rpc1-no2-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc1-no2]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc1-no2-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc1-no2-synth]
+    with: {design: rpc1-no2, cpb: 17}
+
+  - name: syn-algo-rpc1-no3a-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc1-no3a]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc1-no3a-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc1-no3a-synth]
+    with: {design: rpc1-no3a, cpb: 17}
+  - name: syn-algo-rpc1-no3a-iv-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc1-no3a-iv]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc1-no3a-iv-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc1-no3a-iv-synth]
+    with: {design: rpc1-no3a-iv, cpb: 17}
+
+  # B3.5b: rpc0 with run() scheduled by the sdc engine (src/rtl/flow.yaml rtl-emit-rpc0-sdc*)
+  - name: syn-algo-rpc0-sdc9-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc0-sdc9]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc0-sdc9-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc0-sdc9-synth]
+    with: {design: rpc0-sdc9, cpb: 17}
+  - name: syn-algo-rpc0-sdc13-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc0-sdc13]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc0-sdc13-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc0-sdc13-synth]
+    with: {design: rpc0-sdc13, cpb: 34}
+  - name: syn-algo-rpc0-sdc22-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc0-sdc22]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc0-sdc22-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc0-sdc22-synth]
+    with: {design: rpc0-sdc22, cpb: 10}
+  # C1.6: rpc0 with run()'s round loop pipelined, II 1 (src/rtl/flow.yaml rtl-emit-rpc0-pl)
+  - name: syn-algo-rpc0-pl-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc0-pl]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc0-pl-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc0-pl-synth]
+    with: {design: rpc0-pl, cpb: 1}
+  - name: syn-algo-rpc0-pl-rt-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc0-pl-rt]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc0-pl-rt-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc0-pl-rt-synth]
+    with: {design: rpc0-pl-rt, cpb: 1}
+  - name: syn-algo-rpc0-pl22-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc0-pl22]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc0-pl22-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc0-pl22-synth]
+    with: {design: rpc0-pl22, cpb: 1}
+  - name: syn-algo-rpc0-pl9-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc0-pl9]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc0-pl9-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc0-pl9-synth]
+    with: {design: rpc0-pl9, cpb: 1}
+  - name: syn-algo-rpc0-pl9-inskid-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc0-pl9-inskid]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc0-pl9-inskid-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc0-pl9-inskid-synth]
+    with: {design: rpc0-pl9-inskid, cpb: 1}
+  - name: syn-algo-rpc0-pl9-skid-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc0-pl9-skid]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc0-pl9-skid-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc0-pl9-skid-synth]
+    with: {design: rpc0-pl9-skid, cpb: 1}
+  - name: syn-algo-rpc0-pl9-skid-valid-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc0-pl9-skid-valid]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc0-pl9-skid-valid-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc0-pl9-skid-valid-synth]
+    with: {design: rpc0-pl9-skid-valid, cpb: 1}
+  - name: syn-algo-rpc0-pl9-skid-s4-9-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc0-pl9-skid-s4-9]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc0-pl9-skid-s4-9-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc0-pl9-skid-s4-9-synth]
+    with: {design: rpc0-pl9-skid-s4-9, cpb: 1}
+
+  - name: syn-algo-rpc1-no3b-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc1-no3b]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc1-no3b-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc1-no3b-synth]
+    with: {design: rpc1-no3b, cpb: 17}
+
+  - name: syn-algo-rpc1-no3c-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc1-no3c]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc1-no3c-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc1-no3c-synth]
+    with: {design: rpc1-no3c, cpb: 17}
+
+  # A5a golden 3c: fix 3c off, optimizer (hold_unread, merge_arms) on.
+  #   dfm run -f syn-algo-rpc1-no3c-opt-pnr
+  - name: syn-algo-rpc1-no3c-opt-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc1-no3c-opt]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc1-no3c-opt-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc1-no3c-opt-synth]
+    with: {design: rpc1-no3c-opt, cpb: 17}
+
+  # A5b golden 2 (queue part): fix 2 off, optimizer (protocol_fold) on.
+  #   dfm run -f syn-algo-rpc1-no2-opt-pnr
+  - name: syn-algo-rpc1-no2-opt-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc1-no2-opt]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc1-no2-opt-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc1-no2-opt-synth]
+    with: {design: rpc1-no2-opt, cpb: 17}
+
+  # A5c.3 golden 3b (register part): fix 3b off, optimizer on.
+  #   dfm run -f syn-algo-rpc1-no3b-opt-pnr
+  - name: syn-algo-rpc1-no3b-opt-synth
+    uses: synth.yosys.Synth
+    needs: [rtl-rpc1-no3b-opt]
+    with: {target: ecp5, top: fw_des_rtl, sim_netlist: false, warnings: false}
+  - name: syn-algo-rpc1-no3b-opt-pnr
+    uses: Pnr
+    needs: [syn-algo-rpc1-no3b-opt-synth]
+    with: {design: rpc1-no3b-opt, cpb: 17}
+
+  - root: syn-algo-fixoff
+    uses: Results
+    needs: [syn-algo-rpc1-pnr, syn-algo-rpc1-no1a-pnr, syn-algo-rpc1-no1b-pnr, syn-algo-rpc1-no2-pnr, syn-algo-rpc1-no3a-pnr, syn-algo-rpc1-no3b-pnr, syn-algo-rpc1-no3c-pnr]

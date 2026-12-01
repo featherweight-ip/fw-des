@@ -30,6 +30,7 @@ package fw_des_top_pkg;
         fw_des                              u_des;
 
         virtual function void build();
+            int rpc;
             // The period is unused: the clock pin's bridge drives the domain.
             clk   = fw_clock_domain::create("clk", this, fw_clock_kind::root(10ns));
             rst   = fw_reset_domain::create("rst", this,
@@ -41,6 +42,11 @@ package fw_des_top_pkg;
             rsp   = fw_bundle #(fw_rv_if #(des_rsp_t))::create("rsp", this);
             u_req = fw_rv_get_ep #(des_req_t)::create("u_req", this);
             u_rsp = fw_rv_initiator #(des_rsp_t)::create("u_rsp", this);
+            // The shape knob, from the bench (+des_rpc=N): as an integrator
+            // would set it, without touching fw_des.
+            if ($value$plusargs("des_rpc=%d", rpc))
+                fw_param_override #(fw_des::params_t)::set(
+                    this, "u_des", fw_des::mk_params(.rounds_per_cycle(rpc)));
             u_des = fw_des::create("u_des", this);
         endfunction
 

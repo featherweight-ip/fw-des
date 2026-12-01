@@ -40,7 +40,30 @@ fragment:
     needs: [spl-stream-run]
     with: {name: spl-stream}
 
+  # The iterative shape (rounds_per_cycle 1, area_opt's) and 4 rounds a
+  # cycle: the same vectors, no gaps, so the cycle count is the shape's rate
+  # on rt-sv.
+  - name: spl-rpc1-run
+    uses: hdlsim.vlt.SimRun
+    needs: [spl-img]
+    with:
+      plusargs: [valid_pct=100, ready_pct=100, des_rpc=1]
+  - name: spl-rpc1-chk
+    uses: hdlsim.SimCheck
+    needs: [spl-rpc1-run]
+    with: {name: spl-rpc1}
+
+  - name: spl-rpc4-run
+    uses: hdlsim.vlt.SimRun
+    needs: [spl-img]
+    with:
+      plusargs: [des_rpc=4]
+  - name: spl-rpc4-chk
+    uses: hdlsim.SimCheck
+    needs: [spl-rpc4-run]
+    with: {name: spl-rpc4}
+
   - root: spl-smoke
     passthrough: all
     consumes: none
-    needs: [spl-smoke-chk, spl-stream-chk]
+    needs: [spl-smoke-chk, spl-stream-chk, spl-rpc1-chk, spl-rpc4-chk]

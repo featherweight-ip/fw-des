@@ -1,0 +1,836 @@
+# Side by side (des-plan.md step 3): fw_des_top (A) against a reference
+# wrapper (B), one image per reference, the same request stream into both and
+# the responses compared in order (des_rv_eq_tb.sv). The lowered fw_des
+# (`rtl`, ppa-plan.md Q2) is checked by swapping A: the rtl-eq-* tasks.
+#
+#   dfm run eq            fw_des_top against both references
+#   dfm run rtl-eq        the lowered fw_des, rounds_per_cycle 0, 1 (2, 4, 8
+#                         against area_opt), against both references and
+#                         fw_des_top
+#   dfm run rtl-eq-smoke  the cheap ones
+fragment:
+  tasks:
+  - name: eq-tb-ao
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      include: [des_rv_eq_tb.sv]
+      defines: [DES_EQ_A=fw_des_top, DES_EQ_B=des_ao_rv]
+  - name: eq-tb-po
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      include: [des_rv_eq_tb.sv]
+      defines: [DES_EQ_A=fw_des_top, DES_EQ_B=des_po_rv]
+
+  - name: spl-eq-ao-img
+    uses: hdlsim.vlt.SimImage
+    needs: [spl-rtl, ref-ao, des-vectors, eq-tb-ao]
+    with:
+      top: [des_rv_eq_tb]
+  - name: spl-eq-po-img
+    uses: hdlsim.vlt.SimImage
+    needs: [spl-rtl, ref-po, des-vectors, eq-tb-po]
+    with:
+      top: [des_rv_eq_tb]
+
+  # Random gaps and backpressure, directions mixed.
+  - name: spl-eq-ao-run
+    uses: hdlsim.vlt.SimRun
+    needs: [spl-eq-ao-img]
+  - name: spl-eq-ao
+    uses: hdlsim.SimCheck
+    needs: [spl-eq-ao-run]
+    with: {name: spl-eq-ao}
+
+  # area_opt's shape (rounds_per_cycle 1) at full rate: the last-response
+  # cycles of A and B give the two rates.
+  - name: spl-eq-ao-rpc1-run
+    uses: hdlsim.vlt.SimRun
+    needs: [spl-eq-ao-img]
+    with:
+      plusargs: [valid_pct=100, ready_pct=100, des_rpc=1]
+  - name: spl-eq-ao-rpc1
+    uses: hdlsim.SimCheck
+    needs: [spl-eq-ao-rpc1-run]
+    with: {name: spl-eq-ao-rpc1}
+
+  - name: spl-eq-po-run
+    uses: hdlsim.vlt.SimRun
+    needs: [spl-eq-po-img]
+  - name: spl-eq-po
+    uses: hdlsim.SimCheck
+    needs: [spl-eq-po-run]
+    with: {name: spl-eq-po}
+
+  # One direction at a time at full rate: perf_opt streams a block a cycle.
+  - name: spl-eq-po-stream-run
+    uses: hdlsim.vlt.SimRun
+    needs: [spl-eq-po-img]
+    with:
+      plusargs: [grouped, valid_pct=100, ready_pct=100]
+  - name: spl-eq-po-stream
+    uses: hdlsim.SimCheck
+    needs: [spl-eq-po-stream-run]
+    with: {name: spl-eq-po-stream}
+
+  - root: eq
+    passthrough: all
+    consumes: none
+    needs: [spl-eq-ao, spl-eq-ao-rpc1, spl-eq-po, spl-eq-po-stream]
+
+  # The lowered fw_des (src/rtl, the `rtl` view; ppa-plan.md Q2) as A: against
+  # each reference wrapper, and against the class model it was lowered from
+  # (fw_des_top on rt-sv, +lockstep: the same gaps and backpressure on both
+  # sides, the pins compared every cycle). rtl-eq-*-rpc<N> takes
+  # rounds_per_cycle N (the lowered module's, and fw_des_top's +des_rpc).
+  - name: rtl-eq-tb-ao
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      include: [des_rv_eq_tb.sv]
+      defines: [DES_EQ_A=fw_des_rtl, DES_EQ_B=des_ao_rv]
+  - name: rtl-eq-tb-po
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      include: [des_rv_eq_tb.sv]
+      defines: [DES_EQ_A=fw_des_rtl, DES_EQ_B=des_po_rv]
+  - name: rtl-eq-tb-spl
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      include: [des_rv_eq_tb.sv]
+      defines: [DES_EQ_A=fw_des_rtl, DES_EQ_B=fw_des_top]
+
+  - name: rtl-eq-ao-rpc0-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc0, ref-ao, des-vectors, rtl-eq-tb-ao]
+    with:
+      top: [des_rv_eq_tb]
+
+  - name: rtl-eq-po-rpc0-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc0, ref-po, des-vectors, rtl-eq-tb-po]
+    with:
+      top: [des_rv_eq_tb]
+
+  - name: rtl-eq-spl-rpc0-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc0, spl-rtl, des-vectors, rtl-eq-tb-spl]
+    with:
+      top: [des_rv_eq_tb]
+
+  # rounds_per_cycle 0: random gaps and backpressure, directions mixed.
+  - name: rtl-eq-ao-rpc0-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc0-img]
+  - name: rtl-eq-ao-rpc0
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc0-run]
+    with: {name: rtl-eq-ao-rpc0}
+
+  # Full rate: the last-response cycles of A and B give the two rates.
+  - name: rtl-eq-ao-rpc0-full-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc0-img]
+    with:
+      plusargs: [valid_pct=100, ready_pct=100]
+  - name: rtl-eq-ao-rpc0-full
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc0-full-run]
+    with: {name: rtl-eq-ao-rpc0-full}
+
+  - name: rtl-eq-po-rpc0-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-po-rpc0-img]
+  - name: rtl-eq-po-rpc0
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-po-rpc0-run]
+    with: {name: rtl-eq-po-rpc0}
+
+  # One direction at a time at full rate (perf_opt drains on a change).
+  - name: rtl-eq-po-rpc0-stream-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-po-rpc0-img]
+    with:
+      plusargs: [grouped, valid_pct=100, ready_pct=100]
+  - name: rtl-eq-po-rpc0-stream
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-po-rpc0-stream-run]
+    with: {name: rtl-eq-po-rpc0-stream}
+
+  # Against the class model, edge for edge: random gaps and backpressure.
+  - name: rtl-eq-spl-rpc0-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-spl-rpc0-img]
+    with:
+      plusargs: [lockstep, des_rpc=0]
+  - name: rtl-eq-spl-rpc0
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-spl-rpc0-run]
+    with: {name: rtl-eq-spl-rpc0}
+
+  - name: rtl-eq-spl-rpc0-full-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-spl-rpc0-img]
+    with:
+      plusargs: [lockstep, des_rpc=0, valid_pct=100, ready_pct=100]
+  - name: rtl-eq-spl-rpc0-full
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-spl-rpc0-full-run]
+    with: {name: rtl-eq-spl-rpc0-full}
+
+  - name: rtl-eq-spl-rpc0-grouped-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-spl-rpc0-img]
+    with:
+      plusargs: [lockstep, des_rpc=0, grouped, seed=3]
+  - name: rtl-eq-spl-rpc0-grouped
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-spl-rpc0-grouped-run]
+    with: {name: rtl-eq-spl-rpc0-grouped}
+
+  - name: rtl-eq-ao-rpc1-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc1, ref-ao, des-vectors, rtl-eq-tb-ao]
+    with:
+      top: [des_rv_eq_tb]
+
+  - name: rtl-eq-po-rpc1-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc1, ref-po, des-vectors, rtl-eq-tb-po]
+    with:
+      top: [des_rv_eq_tb]
+
+  - name: rtl-eq-spl-rpc1-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc1, spl-rtl, des-vectors, rtl-eq-tb-spl]
+    with:
+      top: [des_rv_eq_tb]
+
+  # rounds_per_cycle 1: random gaps and backpressure, directions mixed.
+  - name: rtl-eq-ao-rpc1-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc1-img]
+  - name: rtl-eq-ao-rpc1
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc1-run]
+    with: {name: rtl-eq-ao-rpc1}
+
+  # Full rate: the last-response cycles of A and B give the two rates.
+  - name: rtl-eq-ao-rpc1-full-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc1-img]
+    with:
+      plusargs: [valid_pct=100, ready_pct=100]
+  - name: rtl-eq-ao-rpc1-full
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc1-full-run]
+    with: {name: rtl-eq-ao-rpc1-full}
+
+  - name: rtl-eq-po-rpc1-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-po-rpc1-img]
+  - name: rtl-eq-po-rpc1
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-po-rpc1-run]
+    with: {name: rtl-eq-po-rpc1}
+
+  # One direction at a time at full rate (perf_opt drains on a change).
+  - name: rtl-eq-po-rpc1-stream-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-po-rpc1-img]
+    with:
+      plusargs: [grouped, valid_pct=100, ready_pct=100]
+  - name: rtl-eq-po-rpc1-stream
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-po-rpc1-stream-run]
+    with: {name: rtl-eq-po-rpc1-stream}
+
+  # Against the class model, edge for edge: random gaps and backpressure.
+  - name: rtl-eq-spl-rpc1-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-spl-rpc1-img]
+    with:
+      plusargs: [lockstep, des_rpc=1]
+  - name: rtl-eq-spl-rpc1
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-spl-rpc1-run]
+    with: {name: rtl-eq-spl-rpc1}
+
+  - name: rtl-eq-spl-rpc1-full-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-spl-rpc1-img]
+    with:
+      plusargs: [lockstep, des_rpc=1, valid_pct=100, ready_pct=100]
+  - name: rtl-eq-spl-rpc1-full
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-spl-rpc1-full-run]
+    with: {name: rtl-eq-spl-rpc1-full}
+
+  - name: rtl-eq-spl-rpc1-grouped-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-spl-rpc1-img]
+    with:
+      plusargs: [lockstep, des_rpc=1, grouped, seed=3]
+  - name: rtl-eq-spl-rpc1-grouped
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-spl-rpc1-grouped-run]
+    with: {name: rtl-eq-spl-rpc1-grouped}
+
+  - name: rtl-eq-ao-rpc2-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc2, ref-ao, des-vectors, rtl-eq-tb-ao]
+    with:
+      top: [des_rv_eq_tb]
+
+  - name: rtl-eq-ao-rpc2-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc2-img]
+  - name: rtl-eq-ao-rpc2
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc2-run]
+    with: {name: rtl-eq-ao-rpc2}
+
+  - name: rtl-eq-ao-rpc4-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc4, ref-ao, des-vectors, rtl-eq-tb-ao]
+    with:
+      top: [des_rv_eq_tb]
+
+  - name: rtl-eq-ao-rpc4-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc4-img]
+  - name: rtl-eq-ao-rpc4
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc4-run]
+    with: {name: rtl-eq-ao-rpc4}
+
+  - name: rtl-eq-ao-rpc8-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc8, ref-ao, des-vectors, rtl-eq-tb-ao]
+    with:
+      top: [des_rv_eq_tb]
+
+  - name: rtl-eq-ao-rpc8-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc8-img]
+  - name: rtl-eq-ao-rpc8
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc8-run]
+    with: {name: rtl-eq-ao-rpc8}
+
+  # rounds_per_cycle 1 with zuspec-synth's netlist optimizer (rtl-rpc1-opt,
+  # measured in syn-q2): against the class model, edge for edge.
+  - name: rtl-eq-spl-rpc1-opt-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc1-opt, spl-rtl, des-vectors, rtl-eq-tb-spl]
+    with:
+      top: [des_rv_eq_tb]
+  - name: rtl-eq-spl-rpc1-opt-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-spl-rpc1-opt-img]
+    with:
+      plusargs: [lockstep, des_rpc=1]
+  - name: rtl-eq-spl-rpc1-opt
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-spl-rpc1-opt-run]
+    with: {name: rtl-eq-spl-rpc1-opt}
+
+  # The optimizer on the other shapes (synthesis-algorithms-plan P0).
+  - name: rtl-eq-ao-rpc1-opt-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc1-opt, ref-ao, des-vectors, rtl-eq-tb-ao]
+    with:
+      top: [des_rv_eq_tb]
+  - name: rtl-eq-ao-rpc1-opt-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc1-opt-img]
+  - name: rtl-eq-ao-rpc1-opt
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc1-opt-run]
+    with: {name: rtl-eq-ao-rpc1-opt}
+
+  # X1.3e.3: run() built by XLS (rtl-rpc1-xls), against the reference model,
+  # transaction for transaction.   dfm run rtl-eq-ao-rpc1-xls
+  - name: rtl-eq-ao-rpc1-xls-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc1-xls, ref-ao, des-vectors, rtl-eq-tb-ao]
+    with:
+      top: [des_rv_eq_tb]
+  - name: rtl-eq-ao-rpc1-xls-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc1-xls-img]
+  - root: rtl-eq-ao-rpc1-xls
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc1-xls-run]
+    with: {name: rtl-eq-ao-rpc1-xls}
+
+  - name: rtl-eq-ao-rpc4-opt-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc4-opt, ref-ao, des-vectors, rtl-eq-tb-ao]
+    with:
+      top: [des_rv_eq_tb]
+  - name: rtl-eq-ao-rpc4-opt-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc4-opt-img]
+  - name: rtl-eq-ao-rpc4-opt
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc4-opt-run]
+    with: {name: rtl-eq-ao-rpc4-opt}
+
+  # rpc0-opt: named, in no umbrella until A6b makes rpc0's optimization finish.
+  - name: rtl-eq-spl-rpc0-opt-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc0-opt, spl-rtl, des-vectors, rtl-eq-tb-spl]
+    with:
+      top: [des_rv_eq_tb]
+  - name: rtl-eq-spl-rpc0-opt-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-spl-rpc0-opt-img]
+    with:
+      plusargs: [lockstep, des_rpc=0]
+  - name: rtl-eq-spl-rpc0-opt
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-spl-rpc0-opt-run]
+    with: {name: rtl-eq-spl-rpc0-opt}
+
+  # rpc1 with one Q3 hand fix off (rtl-rpc1-no<fix>), edge for edge.
+  - name: rtl-eq-spl-rpc1-no1a-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc1-no1a, spl-rtl, des-vectors, rtl-eq-tb-spl]
+    with:
+      top: [des_rv_eq_tb]
+  - name: rtl-eq-spl-rpc1-no1a-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-spl-rpc1-no1a-img]
+    with:
+      plusargs: [lockstep, des_rpc=1]
+  - name: rtl-eq-spl-rpc1-no1a
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-spl-rpc1-no1a-run]
+    with: {name: rtl-eq-spl-rpc1-no1a}
+
+  - name: rtl-eq-spl-rpc1-no1b-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc1-no1b, spl-rtl, des-vectors, rtl-eq-tb-spl]
+    with:
+      top: [des_rv_eq_tb]
+  - name: rtl-eq-spl-rpc1-no1b-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-spl-rpc1-no1b-img]
+    with:
+      plusargs: [lockstep, des_rpc=1]
+  - name: rtl-eq-spl-rpc1-no1b
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-spl-rpc1-no1b-run]
+    with: {name: rtl-eq-spl-rpc1-no1b}
+
+  - name: rtl-eq-spl-rpc1-no1b-opt-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc1-no1b-opt, spl-rtl, des-vectors, rtl-eq-tb-spl]
+    with:
+      top: [des_rv_eq_tb]
+  - name: rtl-eq-spl-rpc1-no1b-opt-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-spl-rpc1-no1b-opt-img]
+    with:
+      plusargs: [lockstep, des_rpc=1]
+  - name: rtl-eq-spl-rpc1-no1b-opt
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-spl-rpc1-no1b-opt-run]
+    with: {name: rtl-eq-spl-rpc1-no1b-opt}
+
+  - name: rtl-eq-spl-rpc1-no3c-opt-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc1-no3c-opt, spl-rtl, des-vectors, rtl-eq-tb-spl]
+    with:
+      top: [des_rv_eq_tb]
+  - name: rtl-eq-spl-rpc1-no3c-opt-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-spl-rpc1-no3c-opt-img]
+    with:
+      plusargs: [lockstep, des_rpc=1]
+  - name: rtl-eq-spl-rpc1-no3c-opt
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-spl-rpc1-no3c-opt-run]
+    with: {name: rtl-eq-spl-rpc1-no3c-opt}
+
+  - name: rtl-eq-spl-rpc1-no2-opt-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc1-no2-opt, spl-rtl, des-vectors, rtl-eq-tb-spl]
+    with:
+      top: [des_rv_eq_tb]
+  - name: rtl-eq-spl-rpc1-no2-opt-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-spl-rpc1-no2-opt-img]
+    with:
+      plusargs: [lockstep, des_rpc=1]
+  - name: rtl-eq-spl-rpc1-no2-opt
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-spl-rpc1-no2-opt-run]
+    with: {name: rtl-eq-spl-rpc1-no2-opt}
+
+  - name: rtl-eq-spl-rpc1-no3b-opt-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc1-no3b-opt, spl-rtl, des-vectors, rtl-eq-tb-spl]
+    with:
+      top: [des_rv_eq_tb]
+  - name: rtl-eq-spl-rpc1-no3b-opt-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-spl-rpc1-no3b-opt-img]
+    with:
+      plusargs: [lockstep, des_rpc=1]
+  - name: rtl-eq-spl-rpc1-no3b-opt
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-spl-rpc1-no3b-opt-run]
+    with: {name: rtl-eq-spl-rpc1-no3b-opt}
+
+  - name: rtl-eq-spl-rpc1-no2-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc1-no2, spl-rtl, des-vectors, rtl-eq-tb-spl]
+    with:
+      top: [des_rv_eq_tb]
+  - name: rtl-eq-spl-rpc1-no2-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-spl-rpc1-no2-img]
+    with:
+      plusargs: [lockstep, des_rpc=1]
+  - name: rtl-eq-spl-rpc1-no2
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-spl-rpc1-no2-run]
+    with: {name: rtl-eq-spl-rpc1-no2}
+
+  - name: rtl-eq-spl-rpc1-no3a-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc1-no3a, spl-rtl, des-vectors, rtl-eq-tb-spl]
+    with:
+      top: [des_rv_eq_tb]
+  - name: rtl-eq-spl-rpc1-no3a-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-spl-rpc1-no3a-img]
+    with:
+      plusargs: [lockstep, des_rpc=1]
+  - name: rtl-eq-spl-rpc1-no3a
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-spl-rpc1-no3a-run]
+    with: {name: rtl-eq-spl-rpc1-no3a}
+
+  - name: rtl-eq-spl-rpc1-no3a-iv-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc1-no3a-iv, spl-rtl, des-vectors, rtl-eq-tb-spl]
+    with:
+      top: [des_rv_eq_tb]
+  - name: rtl-eq-spl-rpc1-no3a-iv-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-spl-rpc1-no3a-iv-img]
+    with:
+      plusargs: [lockstep, des_rpc=1]
+  - name: rtl-eq-spl-rpc1-no3a-iv
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-spl-rpc1-no3a-iv-run]
+    with: {name: rtl-eq-spl-rpc1-no3a-iv}
+
+  - name: rtl-eq-spl-rpc1-no3b-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc1-no3b, spl-rtl, des-vectors, rtl-eq-tb-spl]
+    with:
+      top: [des_rv_eq_tb]
+  - name: rtl-eq-spl-rpc1-no3b-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-spl-rpc1-no3b-img]
+    with:
+      plusargs: [lockstep, des_rpc=1]
+  - name: rtl-eq-spl-rpc1-no3b
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-spl-rpc1-no3b-run]
+    with: {name: rtl-eq-spl-rpc1-no3b}
+
+  - name: rtl-eq-spl-rpc1-no3c-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc1-no3c, spl-rtl, des-vectors, rtl-eq-tb-spl]
+    with:
+      top: [des_rv_eq_tb]
+  - name: rtl-eq-spl-rpc1-no3c-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-spl-rpc1-no3c-img]
+    with:
+      plusargs: [lockstep, des_rpc=1]
+  - name: rtl-eq-spl-rpc1-no3c
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-spl-rpc1-no3c-run]
+    with: {name: rtl-eq-spl-rpc1-no3c}
+
+  # The cheap ones (dfm run rtl-eq-smoke), and all of them (dfm run rtl-eq).
+  - root: rtl-eq-smoke
+    passthrough: all
+    consumes: none
+    needs: [rtl-eq-ao-rpc0, rtl-eq-ao-rpc1, rtl-eq-spl-rpc0, rtl-eq-spl-rpc1]
+  # C1.4: rpc0 pipelined (II 1, latency 4); results vs area_opt under random
+  # gaps, then one block a cycle with no gaps (+rate_check=4)
+  - name: rtl-eq-ao-rpc0-pl-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc0-pl, ref-ao, des-vectors, rtl-eq-tb-ao]
+    with:
+      top: [des_rv_eq_tb]
+  - name: rtl-eq-ao-rpc0-pl-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc0-pl-img]
+  - name: rtl-eq-ao-rpc0-pl
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc0-pl-run]
+    with: {name: rtl-eq-ao-rpc0-pl}
+  - name: rtl-eq-ao-rpc0-pl-rate-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc0-pl-img]
+    with:
+      plusargs: [rate_check=4]
+  - name: rtl-eq-ao-rpc0-pl-rate
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc0-pl-rate-run]
+    with: {name: rtl-eq-ao-rpc0-pl-rate}
+  # B4b.4: rpc0-pl with its stage registers retimed (min period, then min area)
+  - name: rtl-eq-ao-rpc0-pl-rt-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc0-pl-rt, ref-ao, des-vectors, rtl-eq-tb-ao]
+    with:
+      top: [des_rv_eq_tb]
+  - name: rtl-eq-ao-rpc0-pl-rt-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc0-pl-rt-img]
+  - name: rtl-eq-ao-rpc0-pl-rt
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc0-pl-rt-run]
+    with: {name: rtl-eq-ao-rpc0-pl-rt}
+  - name: rtl-eq-ao-rpc0-pl-rt-rate-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc0-pl-rt-img]
+    with:
+      plusargs: [rate_check=4]
+  - name: rtl-eq-ao-rpc0-pl-rt-rate
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc0-pl-rt-rate-run]
+    with: {name: rtl-eq-ao-rpc0-pl-rt-rate}
+  # C1.6: rpc0 pipelined with stages cut at 9 ns (ecp5-s6 model), ~16 stages
+  - name: rtl-eq-ao-rpc0-pl9-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc0-pl9, ref-ao, des-vectors, rtl-eq-tb-ao]
+    with:
+      top: [des_rv_eq_tb]
+  - name: rtl-eq-ao-rpc0-pl9-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc0-pl9-img]
+  - name: rtl-eq-ao-rpc0-pl9
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc0-pl9-run]
+    with: {name: rtl-eq-ao-rpc0-pl9}
+  - name: rtl-eq-ao-rpc0-pl9-rate-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc0-pl9-img]
+    with:
+      plusargs: [rate_check=16]
+  - name: rtl-eq-ao-rpc0-pl9-rate
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc0-pl9-rate-run]
+    with: {name: rtl-eq-ao-rpc0-pl9-rate}
+  # C2.2: rpc0-pl9 with fw_in=skid (one more cycle of latency)
+  - name: rtl-eq-ao-rpc0-pl9-inskid-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc0-pl9-inskid, ref-ao, des-vectors, rtl-eq-tb-ao]
+    with:
+      top: [des_rv_eq_tb]
+  - name: rtl-eq-ao-rpc0-pl9-inskid-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc0-pl9-inskid-img]
+  - name: rtl-eq-ao-rpc0-pl9-inskid
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc0-pl9-inskid-run]
+    with: {name: rtl-eq-ao-rpc0-pl9-inskid}
+  - name: rtl-eq-ao-rpc0-pl9-inskid-rate-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc0-pl9-inskid-img]
+    with:
+      plusargs: [rate_check=17]
+  - name: rtl-eq-ao-rpc0-pl9-inskid-rate
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc0-pl9-inskid-rate-run]
+    with: {name: rtl-eq-ao-rpc0-pl9-inskid-rate}
+  # C2.3: rpc0-pl9 with fw_in=skid, fw_out=skid (one more cycle of latency)
+  - name: rtl-eq-ao-rpc0-pl9-skid-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc0-pl9-skid, ref-ao, des-vectors, rtl-eq-tb-ao]
+    with:
+      top: [des_rv_eq_tb]
+  - name: rtl-eq-ao-rpc0-pl9-skid-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc0-pl9-skid-img]
+  - name: rtl-eq-ao-rpc0-pl9-skid
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc0-pl9-skid-run]
+    with: {name: rtl-eq-ao-rpc0-pl9-skid}
+  - name: rtl-eq-ao-rpc0-pl9-skid-rate-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc0-pl9-skid-img]
+    with:
+      plusargs: [rate_check=17]
+  - name: rtl-eq-ao-rpc0-pl9-skid-rate
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc0-pl9-skid-rate-run]
+    with: {name: rtl-eq-ao-rpc0-pl9-skid-rate}
+  # C2.4: as -skid, fw_stall=valid
+  - name: rtl-eq-ao-rpc0-pl9-skid-valid-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc0-pl9-skid-valid, ref-ao, des-vectors, rtl-eq-tb-ao]
+    with:
+      top: [des_rv_eq_tb]
+  - name: rtl-eq-ao-rpc0-pl9-skid-valid-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc0-pl9-skid-valid-img]
+  - name: rtl-eq-ao-rpc0-pl9-skid-valid
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc0-pl9-skid-valid-run]
+    with: {name: rtl-eq-ao-rpc0-pl9-skid-valid}
+  - name: rtl-eq-ao-rpc0-pl9-skid-valid-rate-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc0-pl9-skid-valid-img]
+    with:
+      plusargs: [rate_check=17]
+  - name: rtl-eq-ao-rpc0-pl9-skid-valid-rate
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc0-pl9-skid-valid-rate-run]
+    with: {name: rtl-eq-ao-rpc0-pl9-skid-valid-rate}
+  - name: rtl-eq-ao-rpc0-pl9-skid-s4-9-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc0-pl9-skid-s4-9, ref-ao, des-vectors, rtl-eq-tb-ao]
+    with:
+      top: [des_rv_eq_tb]
+  - name: rtl-eq-ao-rpc0-pl9-skid-s4-9-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc0-pl9-skid-s4-9-img]
+  - name: rtl-eq-ao-rpc0-pl9-skid-s4-9
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc0-pl9-skid-s4-9-run]
+    with: {name: rtl-eq-ao-rpc0-pl9-skid-s4-9}
+  - name: rtl-eq-ao-rpc0-pl9-skid-s4-9-rate-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc0-pl9-skid-s4-9-img]
+    with:
+      plusargs: [rate_check=17]
+  - name: rtl-eq-ao-rpc0-pl9-skid-s4-9-rate
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc0-pl9-skid-s4-9-rate-run]
+    with: {name: rtl-eq-ao-rpc0-pl9-skid-s4-9-rate}
+  # D1.3: the shape a goal picks (rtl-emit-rpc0-goal)
+  - name: rtl-eq-ao-rpc0-goal-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc0-goal, ref-ao, des-vectors, rtl-eq-tb-ao]
+    with:
+      top: [des_rv_eq_tb]
+  - name: rtl-eq-ao-rpc0-goal-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc0-goal-img]
+  - name: rtl-eq-ao-rpc0-goal
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc0-goal-run]
+    with: {name: rtl-eq-ao-rpc0-goal}
+  - name: rtl-eq-ao-rpc0-goal-rate-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc0-goal-img]
+    with:
+      plusargs: [rate_check=17]
+  - name: rtl-eq-ao-rpc0-goal-rate
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc0-goal-rate-run]
+    with: {name: rtl-eq-ao-rpc0-goal-rate}
+  - root: rtl-eq-pl
+    passthrough: all
+    consumes: none
+    needs: [rtl-eq-ao-rpc0-pl, rtl-eq-ao-rpc0-pl-rate, rtl-eq-ao-rpc0-pl-rt, rtl-eq-ao-rpc0-pl-rt-rate, rtl-eq-ao-rpc0-pl9, rtl-eq-ao-rpc0-pl9-rate, rtl-eq-ao-rpc0-pl9-inskid, rtl-eq-ao-rpc0-pl9-inskid-rate, rtl-eq-ao-rpc0-pl9-skid, rtl-eq-ao-rpc0-pl9-skid-rate, rtl-eq-ao-rpc0-pl9-skid-valid, rtl-eq-ao-rpc0-pl9-skid-valid-rate, rtl-eq-ao-rpc0-pl9-skid-s4-9, rtl-eq-ao-rpc0-pl9-skid-s4-9-rate, rtl-eq-ao-rpc0-goal, rtl-eq-ao-rpc0-goal-rate]
+
+  # B3.5: rpc0 scheduled by the sdc engine; results (not lockstep) vs area_opt
+  - name: rtl-eq-ao-rpc0-sdc9-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc0-sdc9, ref-ao, des-vectors, rtl-eq-tb-ao]
+    with:
+      top: [des_rv_eq_tb]
+  - name: rtl-eq-ao-rpc0-sdc9-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc0-sdc9-img]
+  - name: rtl-eq-ao-rpc0-sdc9
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc0-sdc9-run]
+    with: {name: rtl-eq-ao-rpc0-sdc9}
+  - name: rtl-eq-ao-rpc0-sdc9-full-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc0-sdc9-img]
+    with:
+      plusargs: [valid_pct=100, ready_pct=100]
+  - name: rtl-eq-ao-rpc0-sdc9-full
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc0-sdc9-full-run]
+    with: {name: rtl-eq-ao-rpc0-sdc9-full}
+
+  # B3.5: rpc0 scheduled by the sdc engine; results (not lockstep) vs area_opt
+  - name: rtl-eq-ao-rpc0-sdc13-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc0-sdc13, ref-ao, des-vectors, rtl-eq-tb-ao]
+    with:
+      top: [des_rv_eq_tb]
+  - name: rtl-eq-ao-rpc0-sdc13-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc0-sdc13-img]
+  - name: rtl-eq-ao-rpc0-sdc13
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc0-sdc13-run]
+    with: {name: rtl-eq-ao-rpc0-sdc13}
+  - name: rtl-eq-ao-rpc0-sdc13-full-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc0-sdc13-img]
+    with:
+      plusargs: [valid_pct=100, ready_pct=100]
+  - name: rtl-eq-ao-rpc0-sdc13-full
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc0-sdc13-full-run]
+    with: {name: rtl-eq-ao-rpc0-sdc13-full}
+
+  # B3.5: rpc0 scheduled by the sdc engine; results (not lockstep) vs area_opt
+  - name: rtl-eq-ao-rpc0-sdc22-img
+    uses: hdlsim.vlt.SimImage
+    needs: [rtl-rpc0-sdc22, ref-ao, des-vectors, rtl-eq-tb-ao]
+    with:
+      top: [des_rv_eq_tb]
+  - name: rtl-eq-ao-rpc0-sdc22-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc0-sdc22-img]
+  - name: rtl-eq-ao-rpc0-sdc22
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc0-sdc22-run]
+    with: {name: rtl-eq-ao-rpc0-sdc22}
+  - name: rtl-eq-ao-rpc0-sdc22-full-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-ao-rpc0-sdc22-img]
+    with:
+      plusargs: [valid_pct=100, ready_pct=100]
+  - name: rtl-eq-ao-rpc0-sdc22-full
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-ao-rpc0-sdc22-full-run]
+    with: {name: rtl-eq-ao-rpc0-sdc22-full}
+
+  - root: rtl-eq-sdc
+    passthrough: all
+    consumes: none
+    needs: [rtl-eq-ao-rpc0-sdc9, rtl-eq-ao-rpc0-sdc9-full, rtl-eq-ao-rpc0-sdc13, rtl-eq-ao-rpc0-sdc13-full, rtl-eq-ao-rpc0-sdc22, rtl-eq-ao-rpc0-sdc22-full]
+  - root: rtl-eq
+    passthrough: all
+    consumes: none
+    needs: [rtl-eq-ao-rpc0, rtl-eq-ao-rpc0-full, rtl-eq-po-rpc0, rtl-eq-po-rpc0-stream, rtl-eq-spl-rpc0, rtl-eq-spl-rpc0-full, rtl-eq-spl-rpc0-grouped, rtl-eq-ao-rpc1, rtl-eq-ao-rpc1-full, rtl-eq-po-rpc1, rtl-eq-po-rpc1-stream, rtl-eq-spl-rpc1, rtl-eq-spl-rpc1-full, rtl-eq-spl-rpc1-grouped, rtl-eq-ao-rpc2, rtl-eq-ao-rpc4, rtl-eq-ao-rpc8,
+            rtl-eq-spl-rpc1-opt]
+  - root: rtl-eq-opt
+    passthrough: all
+    consumes: none
+    needs: [rtl-eq-spl-rpc1-opt, rtl-eq-ao-rpc1-opt, rtl-eq-ao-rpc4-opt, rtl-eq-spl-rpc1-no1b-opt, rtl-eq-spl-rpc1-no3c-opt, rtl-eq-spl-rpc1-no2-opt, rtl-eq-spl-rpc1-no3b-opt]
+  - root: rtl-eq-fixoff
+    passthrough: all
+    consumes: none
+    needs: [rtl-eq-spl-rpc1-no1a, rtl-eq-spl-rpc1-no1b, rtl-eq-spl-rpc1-no2, rtl-eq-spl-rpc1-no3a, rtl-eq-spl-rpc1-no3a-iv, rtl-eq-spl-rpc1-no3b, rtl-eq-spl-rpc1-no3c]

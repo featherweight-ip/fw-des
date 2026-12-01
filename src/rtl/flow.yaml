@@ -1,0 +1,356 @@
+# The `rtl` view: fw_des::run() lowered to RTL as written (ppa-plan.md Q2;
+# fw-hdl run-lowering-plan.md P0-P5). fw-hdl-fe-sv elaborates the lowering
+# top fw_des_rtl_c (fw_des_rtl_pkg.sv: the domains, fw_des with its ports
+# unbound, `rounds_per_cycle` from DES_RPC) with `lower` and `lower_run`, and
+# emits it as module fw_des_lowered (one FileSet, as tests/q1). fw_des_rtl.sv
+# renames its pins onto the reference wrappers' (des-abstraction.md §7).
+#
+#   rtl          rounds_per_cycle 0 (fw_des's default): the 16 rounds in the
+#                cycle of the get, 2 cycles a block
+#   rtl-rpc<N>   N = 1 (area_opt's shape, 17 cycles a block), 2, 4, 8
+#                (16/N + 1 cycles a block); rtl-rpc0 is rtl
+fragment:
+  tasks:
+  # des_rv_pkg and fw_des_spl_pkg for the front end (src/ref and src/spl
+  # compile them for simulation).
+  - name: rtl-rv-src
+    uses: std.FileSet
+    with:
+      type: fwHdlSource
+      base: ../ref
+      include: [des_rv_pkg.sv]
+  - name: rtl-spl-src
+    uses: std.FileSet
+    needs: [rtl-rv-src]
+    with:
+      type: fwHdlSource
+      base: ../spl
+      include: [fw_des_spl_pkg.sv]
+      incdirs: [.]
+
+  - name: rtl-shim
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      include: [fw_des_rtl.sv]
+
+  # rounds_per_cycle 0
+  - name: rtl-top-rpc0
+    uses: std.FileSet
+    needs: [rtl-spl-src]
+    with:
+      type: fwHdlSource
+      include: [fw_des_rtl_pkg.sv]
+      defines: [DES_RPC=0]
+  - name: rtl-elab-rpc0
+    uses: fw.hdl.fe.sv.Elaborate
+    needs: [rtl-top-rpc0]
+    with: {top: "fw_des_rtl_pkg::fw_des_rtl_c", lower: true, lower_run: true}
+  - name: rtl-emit-rpc0
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc0]
+    with: {top_module: fw_des_lowered}
+  - name: rtl-rpc0
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc0, rtl-shim]
+
+  # rounds_per_cycle 1
+  - name: rtl-top-rpc1
+    uses: std.FileSet
+    needs: [rtl-spl-src]
+    with:
+      type: fwHdlSource
+      include: [fw_des_rtl_pkg.sv]
+      defines: [DES_RPC=1]
+  - name: rtl-elab-rpc1
+    uses: fw.hdl.fe.sv.Elaborate
+    needs: [rtl-top-rpc1]
+    with: {top: "fw_des_rtl_pkg::fw_des_rtl_c", lower: true, lower_run: true}
+  - name: rtl-emit-rpc1
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc1]
+    with: {top_module: fw_des_lowered}
+  - name: rtl-rpc1
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc1, rtl-shim]
+  # X1.3e.3: rpc1 with fw_des (run()) built by XLS (zuspec-be-xls), spliced
+  # in under the emitted module's name.
+  - name: rtl-emit-rpc1-xls
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc1]
+    with: {top_module: fw_des_lowered, block_engines: "fw_des=xls"}
+  - name: rtl-rpc1-xls
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc1-xls, rtl-shim]
+
+  # rounds_per_cycle 2
+  - name: rtl-top-rpc2
+    uses: std.FileSet
+    needs: [rtl-spl-src]
+    with:
+      type: fwHdlSource
+      include: [fw_des_rtl_pkg.sv]
+      defines: [DES_RPC=2]
+  - name: rtl-elab-rpc2
+    uses: fw.hdl.fe.sv.Elaborate
+    needs: [rtl-top-rpc2]
+    with: {top: "fw_des_rtl_pkg::fw_des_rtl_c", lower: true, lower_run: true}
+  - name: rtl-emit-rpc2
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc2]
+    with: {top_module: fw_des_lowered}
+  - name: rtl-rpc2
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc2, rtl-shim]
+
+  # rounds_per_cycle 4
+  - name: rtl-top-rpc4
+    uses: std.FileSet
+    needs: [rtl-spl-src]
+    with:
+      type: fwHdlSource
+      include: [fw_des_rtl_pkg.sv]
+      defines: [DES_RPC=4]
+  - name: rtl-elab-rpc4
+    uses: fw.hdl.fe.sv.Elaborate
+    needs: [rtl-top-rpc4]
+    with: {top: "fw_des_rtl_pkg::fw_des_rtl_c", lower: true, lower_run: true}
+  - name: rtl-emit-rpc4
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc4]
+    with: {top_module: fw_des_lowered}
+  - name: rtl-rpc4
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc4, rtl-shim]
+
+  # rounds_per_cycle 8
+  - name: rtl-top-rpc8
+    uses: std.FileSet
+    needs: [rtl-spl-src]
+    with:
+      type: fwHdlSource
+      include: [fw_des_rtl_pkg.sv]
+      defines: [DES_RPC=8]
+  - name: rtl-elab-rpc8
+    uses: fw.hdl.fe.sv.Elaborate
+    needs: [rtl-top-rpc8]
+    with: {top: "fw_des_rtl_pkg::fw_des_rtl_c", lower: true, lower_run: true}
+  - name: rtl-emit-rpc8
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc8]
+    with: {top_module: fw_des_lowered}
+  - name: rtl-rpc8
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc8, rtl-shim]
+
+  - export: rtl
+    uses: std.FileSet
+    needs: [rtl-rpc0]
+
+  # rounds_per_cycle 1 with zuspec-synth's netlist optimizer on the lowered
+  # run() (EmitSV run_optimize; now the default, kept as an explicit row): for syn-q2's comparison.
+  - name: rtl-emit-rpc1-opt
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc1]
+    with: {top_module: fw_des_lowered, run_optimize: true}
+  - name: rtl-rpc1-opt
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc1-opt, rtl-shim]
+
+  # The -opt views of rpc0 and rpc4 (synthesis-algorithms-plan P0).
+  - name: rtl-emit-rpc0-opt
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc0]
+    with: {top_module: fw_des_lowered, run_optimize: true, run_optimize_budget_s: 180}
+  - name: rtl-rpc0-opt
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc0-opt, rtl-shim]
+  - name: rtl-emit-rpc4-opt
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc4]
+    with: {top_module: fw_des_lowered, run_optimize: true}
+  - name: rtl-rpc4-opt
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc4-opt, rtl-shim]
+
+  # rounds_per_cycle 1 with one Q3 hand fix turned off (EmitSV
+  # run_q3_fix_off): what a general pass must recover (synthesis-algorithms-plan P0).
+  # Since G1 only fixes 2 and 3b are on by default, so these views turn the
+  # retired ones back on (run_q3_fix_on) and retime_iv off: all six on but one.
+  - name: rtl-emit-rpc1-no1a
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc1]
+    with: {top_module: fw_des_lowered, run_q3_fix_on: "1a,1b,3a,3c", run_retime_iv: false, run_q3_fix_off: "1a", run_optimize: false}
+  - name: rtl-rpc1-no1a
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc1-no1a, rtl-shim]
+  - name: rtl-emit-rpc1-no1b
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc1]
+    with: {top_module: fw_des_lowered, run_q3_fix_on: "1a,1b,3a,3c", run_retime_iv: false, run_q3_fix_off: "1b", run_optimize: false}
+  - name: rtl-rpc1-no1b
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc1-no1b, rtl-shim]
+  # fix 1b off with the optimizer on: A3.4 tables replace the hand fix
+  - name: rtl-emit-rpc1-no1b-opt
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc1]
+    with: {top_module: fw_des_lowered, run_q3_fix_on: "1a,1b,3a,3c", run_retime_iv: false, run_q3_fix_off: "1b"}
+  - name: rtl-rpc1-no1b-opt
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc1-no1b-opt, rtl-shim]
+  # fix 3c off with the optimizer on: A5a (hold_unread + merge_arms) makes cd load-or-step again
+  - name: rtl-emit-rpc1-no3c-opt
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc1]
+    with: {top_module: fw_des_lowered, run_q3_fix_on: "1a,1b,3a,3c", run_retime_iv: false, run_q3_fix_off: "3c"}
+  - name: rtl-rpc1-no3c-opt
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc1-no3c-opt, rtl-shim]
+  # fix 2 off with the optimizer on: A5b (protocol invariants) should remove the pin get queue
+  - name: rtl-emit-rpc1-no2-opt
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc1]
+    with: {top_module: fw_des_lowered, run_q3_fix_on: "1a,1b,3a,3c", run_retime_iv: false, run_q3_fix_off: "2"}
+  - name: rtl-rpc1-no2-opt
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc1-no2-opt, rtl-shim]
+  # fix 3b off with the optimizer on: A5c.3 golden 3b (index tests stay 1-bit flops)
+  - name: rtl-emit-rpc1-no3b-opt
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc1]
+    with: {top_module: fw_des_lowered, run_q3_fix_on: "1a,1b,3a,3c", run_retime_iv: false, run_q3_fix_off: "3b"}
+  - name: rtl-rpc1-no3b-opt
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc1-no3b-opt, rtl-shim]
+  - name: rtl-emit-rpc1-no2
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc1]
+    with: {top_module: fw_des_lowered, run_q3_fix_on: "1a,1b,3a,3c", run_retime_iv: false, run_q3_fix_off: "2", run_optimize: false}
+  - name: rtl-rpc1-no2
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc1-no2, rtl-shim]
+  - name: rtl-emit-rpc1-no3a
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc1]
+    with: {top_module: fw_des_lowered, run_q3_fix_on: "1a,1b,3a,3c", run_retime_iv: false, run_q3_fix_off: "3a", run_optimize: false}
+  - name: rtl-rpc1-no3a
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc1-no3a, rtl-shim]
+  # B4a: fix 3a off, the retime_iv pass in its place, optimizer on (as rtl-rpc1)
+  - name: rtl-emit-rpc1-no3a-iv
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc1]
+    with: {top_module: fw_des_lowered, run_q3_fix_on: "1a,1b,3a,3c", run_q3_fix_off: "3a", run_retime_iv: true}
+  - name: rtl-rpc1-no3a-iv
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc1-no3a-iv, rtl-shim]
+  - name: rtl-emit-rpc1-no3b
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc1]
+    with: {top_module: fw_des_lowered, run_q3_fix_on: "1a,1b,3a,3c", run_retime_iv: false, run_q3_fix_off: "3b", run_optimize: false}
+  - name: rtl-rpc1-no3b
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc1-no3b, rtl-shim]
+  - name: rtl-emit-rpc1-no3c
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc1]
+    with: {top_module: fw_des_lowered, run_q3_fix_on: "1a,1b,3a,3c", run_retime_iv: false, run_q3_fix_off: "3c", run_optimize: false}
+  - name: rtl-rpc1-no3c
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc1-no3c, rtl-shim]
+  # B3.5: rpc0 (no hand ticks) with run() scheduled by the sdc engine at the
+  # rpc1/2/4 periods (ecp5-s6 model), the round loop kept rolled (keep=1)
+  - name: rtl-emit-rpc0-sdc9
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc0]
+    with: {top_module: fw_des_lowered, run_engine: "sdc:period=9,keep=1,untimed=1,model=ecp5-s6"}
+  - name: rtl-rpc0-sdc9
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc0-sdc9, rtl-shim]
+  - name: rtl-emit-rpc0-sdc13
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc0]
+    with: {top_module: fw_des_lowered, run_engine: "sdc:period=13.5,keep=1,untimed=1,model=ecp5-s6"}
+  - name: rtl-rpc0-sdc13
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc0-sdc13, rtl-shim]
+  - name: rtl-emit-rpc0-sdc22
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc0]
+    with: {top_module: fw_des_lowered, run_engine: "sdc:period=22,keep=1,untimed=1,model=ecp5-s6"}
+  - name: rtl-rpc0-sdc22
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc0-sdc22, rtl-shim]
+  # C1.4: rpc0 with run()'s round loop pipelined: II 1, 4 stages, inner loop unrolled
+  - name: rtl-emit-rpc0-pl
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc0]
+    with: {top_module: fw_des_lowered, run_engine: "as-written", run_loop_attrs: "0:fw_ii=1,fw_latency=4;0.0:fw_unroll"}
+  - name: rtl-rpc0-pl
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc0-pl, rtl-shim]
+  # B4b.4: as rpc0-pl (unbalanced, latency 4), the stage registers retimed (min period, then min area)
+  - name: rtl-emit-rpc0-pl-rt
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc0]
+    with: {top_module: fw_des_lowered, run_engine: "as-written", run_loop_attrs: "0:fw_ii=1,fw_latency=4;0.0:fw_unroll", run_retime: true}
+  - name: rtl-rpc0-pl-rt
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc0-pl-rt, rtl-shim]
+  # B4b.4: the balanced reference for rpc0-pl-rt: stages cut by the ecp5-s6 model at 22 ns (4 stages)
+  - name: rtl-emit-rpc0-pl22
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc0]
+    with: {top_module: fw_des_lowered, run_engine: "as-written", run_loop_attrs: "0:fw_ii=1;0.0:fw_unroll", timing_model: ecp5-s6, timing_period_ns: 22}
+  - name: rtl-rpc0-pl22
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc0-pl22, rtl-shim]
+  # C1.6: as rpc0-pl, but stages cut by the ecp5-s6 delay model at a 9 ns period (no fw_latency)
+  - name: rtl-emit-rpc0-pl9
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc0]
+    with: {top_module: fw_des_lowered, run_engine: "as-written", run_loop_attrs: "0:fw_ii=1;0.0:fw_unroll", timing_model: ecp5-s6, timing_period_ns: 9}
+  - name: rtl-rpc0-pl9
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc0-pl9, rtl-shim]
+  # C2.2: as rpc0-pl9, the get's buffer a 2-entry skid (stage 0 reads a register, ready a flop)
+  - name: rtl-emit-rpc0-pl9-inskid
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc0]
+    with: {top_module: fw_des_lowered, run_engine: "as-written", run_loop_attrs: "0:fw_ii=1,fw_in=skid;0.0:fw_unroll", timing_model: ecp5-s6, timing_period_ns: 9}
+  - name: rtl-rpc0-pl9-inskid
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc0-pl9-inskid, rtl-shim]
+  # C2.3: as -inskid, plus a 2-entry output skid (the enable is a flop, not rsp_ready)
+  - name: rtl-emit-rpc0-pl9-skid
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc0]
+    with: {top_module: fw_des_lowered, run_engine: "as-written", run_loop_attrs: "0:fw_ii=1,fw_in=skid,fw_out=skid;0.0:fw_unroll", timing_model: ecp5-s6, timing_period_ns: 9}
+  - name: rtl-rpc0-pl9-skid
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc0-pl9-skid, rtl-shim]
+  # C2.4: as -skid, with per-stage enables (fw_stall=valid: bubbles collapse)
+  - name: rtl-emit-rpc0-pl9-skid-valid
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc0]
+    with: {top_module: fw_des_lowered, run_engine: "as-written", run_loop_attrs: "0:fw_ii=1,fw_in=skid,fw_out=skid,fw_stall=valid;0.0:fw_unroll", timing_model: ecp5-s6, timing_period_ns: 9}
+  - name: rtl-rpc0-pl9-skid-valid
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc0-pl9-skid-valid, rtl-shim]
+  - name: rtl-emit-rpc0-pl9-skid-s4-9
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc0]
+    with: {top_module: fw_des_lowered, run_engine: "as-written", run_loop_attrs: "0:fw_ii=1,fw_in=skid,fw_out=skid,fw_stall=skid:4/9;0.0:fw_unroll", timing_model: ecp5-s6, timing_period_ns: 9}
+  - name: rtl-rpc0-pl9-skid-s4-9
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc0-pl9-skid-s4-9, rtl-shim]
+  # D1.3: no loop attrs, a goal (9.5 ns, 0.3 blocks per cycle): the lowering
+  # searches rpc0's shapes and keeps the least area that meets it (<top>.shapes.txt)
+  - name: rtl-emit-rpc0-goal
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab-rpc0]
+    with: {top_module: fw_des_lowered, run_engine: "as-written", run_goal_period_ns: "9.5", run_goal_rate: "0.3"}
+  - name: rtl-rpc0-goal
+    uses: std.FileSet
+    needs: [des-rv-pkg, rtl-emit-rpc0-goal, rtl-shim]

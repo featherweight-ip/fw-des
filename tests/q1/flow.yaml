@@ -1,0 +1,93 @@
+# ppa-plan Q1: the round datapath through today's step()/comb() lowering
+# (tests/q1/sv/des_q1_pkg.sv, written with fw_des_spl_pkg's functions).
+#
+#   dfm run q1          the lowered des_q1_top on the known-answer vectors
+#   dfm run -j 4 syn-q1 ECP5 synthesis + place and route of the emitted
+#                       modules (syn/flow.yaml, syn/results-q1.md)
+fragment:
+  tasks:
+  # des_rv_pkg and fw_des_spl_pkg for the front end (src/ref and src/spl
+  # compile them for simulation).
+  - name: q1-rv-src
+    uses: std.FileSet
+    with:
+      type: fwHdlSource
+      base: ../../src/ref
+      include: [des_rv_pkg.sv]
+  - name: q1-spl-src
+    uses: std.FileSet
+    needs: [q1-rv-src]
+    with:
+      type: fwHdlSource
+      base: ../../src/spl
+      include: [fw_des_spl_pkg.sv]
+      incdirs: [.]
+  - name: q1-src
+    uses: std.FileSet
+    needs: [q1-spl-src]
+    with:
+      type: fwHdlSource
+      base: sv
+      include: [des_q1_pkg.sv]
+
+  - name: q1-top-elab
+    uses: fw.hdl.fe.sv.Elaborate
+    needs: [q1-src]
+    with:
+      top: "des_q1_pkg::des_q1_top"
+  - name: q1-top-emit
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [q1-top-elab]
+    with:
+      top_module: q1_top
+
+  - name: q1-f-elab
+    uses: fw.hdl.fe.sv.Elaborate
+    needs: [q1-src]
+    with:
+      top: "des_q1_pkg::des_q1_f_top"
+  - name: q1-f-emit
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [q1-f-elab]
+    with:
+      top_module: q1_f
+
+  - name: q1-tb
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      base: tb
+      include: [des_q1_tb.sv]
+  - name: q1-img
+    uses: hdlsim.vlt.SimImage
+    needs: [q1-top-emit, des-vectors, q1-tb]
+    with:
+      top: [des_q1_tb]
+  - name: q1-run
+    uses: hdlsim.vlt.SimRun
+    needs: [q1-img]
+  - root: q1
+    uses: hdlsim.SimCheck
+    needs: [q1-run]
+    with: {name: q1}
+
+  # X1.3e: the same bench with des_q1_round built by XLS (zuspec-be-xls) and
+  # spliced in under the emitted module's name.   dfm run q1-xls
+  - name: q1-top-emit-xls
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [q1-top-elab]
+    with:
+      top_module: q1_top
+      block_engines: "des_q1_round=xls"
+  - name: q1-img-xls
+    uses: hdlsim.vlt.SimImage
+    needs: [q1-top-emit-xls, des-vectors, q1-tb]
+    with:
+      top: [des_q1_tb]
+  - name: q1-run-xls
+    uses: hdlsim.vlt.SimRun
+    needs: [q1-img-xls]
+  - root: q1-xls
+    uses: hdlsim.SimCheck
+    needs: [q1-run-xls]
+    with: {name: q1-xls}

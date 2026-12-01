@@ -3,15 +3,15 @@
 Goal: implement freecores/des with fw-hdl as a process-level description,
 set up like fw-picorv32, and verify it side by side against the reference.
 
-## Status (2026-11-29)
+## Status (2026-12-01)
 
 | Step | State |
 |---|---|
 | 1. Skeleton: ivpm.yaml, flow.yaml, reference (ivpm, pinned), vectors, rv wrappers | done: `dfm run ref-smoke` passes (3 cases), `dfm run lint-rtl` runs |
-| 2. Class model `fw_des` (src/spl) and pin top (src/spl-rtl) | done, ported to the canonical API (fw-hdl-spec / rt-sv) 2026-11-29: `dfm run smoke` passes all 5 |
-| 3. Side-by-side bench (`*-eq-ao`, `*-eq-po`) | next |
-| 4. Lowering → `rtl` view, `rtl-eq` | replaced by [ppa-plan.md](ppa-plan.md) Q2: `run()` lowering from this project (fw-hdl `run-lowering-plan.md`); option A's hand-written shapes are no longer the deliverable |
-| 5. Synthesis QoR vs area_opt / perf_opt | [ppa-plan.md](ppa-plan.md) Q0-Q7 |
+| 2. Class model `fw_des` (src/spl) and pin top (src/spl-rtl) | done, ported to the canonical API (fw-hdl-spec / rt-sv) 2026-11-29, shape param added |
+| 3. Side-by-side bench (`spl-eq-ao`, `spl-eq-po`) | done 2026-11-29: `dfm run eq` passes (4 cases); `dfm run smoke` passes all 11 |
+| 4. Lowering → `rtl` view, `rtl-eq` | replaced by [ppa-plan.md](ppa-plan.md) Q2: `run()` lowering from this project (fw-hdl `run-lowering-plan.md`); option A's hand-written shapes are dropped ([des-abstraction.md](des-abstraction.md) §5) |
+| 5. Synthesis QoR vs area_opt / perf_opt | done: both hand-RTL goals met ([ppa-plan.md](ppa-plan.md) Q0-Q7); summary in [syn/comparison.md](syn/comparison.md) |
 | 6. Triple DES (des3) | later |
 
 The reference is not copied into the repo. ivpm fetches freecores/des into
@@ -105,14 +105,17 @@ fw-hdl-rt-sv). fw-hdl's pre-2026-11 front end, its `src/` rv kit and the
 - `src/spl/fw_des_spl_pkg.sv`: the FIPS 46 tables as `localparam` arrays
   (S-boxes flattened to `SBOX_T[512]`) and pure package functions `des_ip`,
   `des_fp`, `des_pc1`, `des_pc2`, `des_rot`, `des_f`. Constant-bound `for`
-  loops only. Imports `fw_hdl_pkg` and `fw_hdl_std_pkg`.
+  loops only. `des_ks_step` (one key-schedule step, either direction) and
+  `des_round` (one Feistel round) are shared by the process and ppa-plan Q1's
+  round component. Imports `fw_hdl_pkg` and `fw_hdl_std_pkg`.
 - `src/spl/fw_des.svh`: `fw_des extends fw_component implements fw_run_if`,
   `` `fw_component_utils ``, `fw_port`s `req` (`fw_get_if #(des_req_t)`) and
   `rsp` (`fw_put_if #(des_rsp_t)`) made with `create`. `run()` gets a request
   through `req.get_if()`, runs the 16 rounds as one loop with no waits, and
   puts the result. Decryption runs the key schedule backwards (rotate right
   by the shift of round 17-r), so no subkeys are stored and `decrypt` travels
-  with each block.
+  with each block. `params_t.rounds_per_cycle` (default 0, none) puts a
+  `tick` after every N rounds: the shape knob (des-abstraction.md D-d).
 - `src/spl-rtl/fw_des_top.sv`: a class top `fw_des_top_c` (clock and reset
   domains; reset driven from an `fw_input`; a mirror `req` and a bundle `rsp`
   of std's `fw_rv_if`), with std's `fw_rv_get_ep` on `req` (`ready` only while
@@ -125,44 +128,35 @@ fw-hdl-rt-sv). fw-hdl's pre-2026-11 front end, its `src/` rv kit and the
   `DES_RV_DUT=fw_des_top`: random gaps and backpressure (1634 cycles for 652
   blocks; 1613 on the old kit), and a no-gap stream with mixed directions
   (1305 cycles; 1308 before), about 2 a block. That is the rate the sim
-  endpoints give a zero-time model, not a hardware figure.
+  endpoints give a zero-time model, not a hardware figure. `spl-rpc1`
+  (`+des_rpc=1`, no gaps): 11085 cycles, 17.0 a block, area_opt's rate.
+  `spl-rpc4` (4 rounds a cycle, random gaps): 3559 cycles.
 
-## The canonical API and lowering (2026-11-29)
+## Lowering and PPA: where they went (2026-11-29)
 
-Under fw-hdl-spec, `run()` is task code: simulation only. fe-sv lowers
-`step()`, `comb()` and `reset_state()`, and a `run()` only if it just hands
-off (`FW-E-EMIT-RUN` otherwise; `semantics/processes.md`, "Lowering").
-`fw_des`'s `run()` computes, so it cannot be lowered. Lowering untimed
-processes to a chosen shape is process synthesis
-(`fw-hdl/docs/design/process-synthesis.md`, S-steps), which is a plan with
-no code yet. The old route (`fw.hdl.lower.Lower` with schedule engines,
-used in fw-picorv32) was in the legacy front end.
+`run()` lowers as written through fw-hdl's `docs/design/run-lowering-plan.md`
+(P0-P5), with `fw_des` as its first consumer. The shapes and the QoR work
+are in [ppa-plan.md](ppa-plan.md), and the abstraction they rest on is in
+[des-abstraction.md](des-abstraction.md). The step-4 options A, B and C
+listed earlier on 2026-11-29 are settled: neither the hand-written
+`step()` shapes (A) nor waiting (B). Instead DES drives the `run()`
+lowering (close to C, without process networks).
 
-So the step-4 decision ("both shapes from the one process-level source") has
-no tool to run on today. **Open, for the user:**
+## Step 3 (done): the side-by-side bench
 
-- **A (recommended).** Keep `fw_des` as the process-level reference model.
-  Write the two shapes as sync components against the canonical API, each
-  with std rv pins and `step()`/`comb()`: an iterative one (one round per
-  edge) and a 16-stage pipeline. Lower them with fe-sv (`Elaborate`
-  `lower: true`, `EmitSV`), check each against `fw_des` and the matching
-  reference, and get QoR. When process synthesis lands, its output is judged
-  against these.
-- **B.** Wait for process synthesis (S0–S3) and do steps 1–3 only for now.
-- **C.** Do the work in fw-hdl: make DES the first process-synthesis
-  example.
-
-Untested risks for A: fe-sv lowering package functions with `for` loops over
-`localparam` arrays (the permutations and S-boxes), and whether a 16-stage
-pipeline's state is better as signals or as fields.
-
-## Next: step 3, the side-by-side bench
-
-- `*-eq-ao` and `*-eq-po`: one bench drives the same request stream into
-  `fw_des_top` and one reference and compares the two response streams. It
-  doesn't depend on the step-4 decision.
-- Shape control: `(* fw_ii=N *)` and the `tick(1)`-in-the-loop convention
-  belonged to the legacy lowering; neither means anything to fe-sv.
+- `tests/eq/des_rv_eq_tb.sv`: one request stream into A (`fw_des_top`;
+  later the lowered netlist) and B (a reference wrapper), each with its
+  own random gaps and backpressure; responses compared in order. The
+  stream is both directions of the 326 known-answer vectors, which are
+  also checked on both sides, then `+n_rand` (2000) random keys, blocks
+  and directions.
+- `tests/eq/flow.yaml`: one image per reference (`spl-eq-ao-img`,
+  `spl-eq-po-img`) and four cases: `spl-eq-ao` and `spl-eq-po` (random
+  timing), `spl-eq-ao-rpc1` (`rounds_per_cycle = 1`, full rate: A's
+  last response at cycle 45085, B's at 45086) and `spl-eq-po-stream`
+  (one direction at a time, full rate).
+- The ECP5 baseline of the references (ppa-plan Q0) is in
+  [syn/results-q0.md](syn/results-q0.md).
 
 ## Decisions (2026-11-27)
 
@@ -174,4 +168,5 @@ pipeline's state is better as signals or as fields.
   iterative datapath (one round per cycle, judged against area_opt) and a
   fully pipelined one (one block per cycle, judged against perf_opt). Steps 4
   and 5 are done only when both exist and are compared. If lowering cannot
-  yet choose the shape, do iterative first and record the gap.
+  yet choose the shape, do iterative first and record the gap. Carried out
+  by ppa-plan Q3 (iterative) and Q4 (pipelined).
