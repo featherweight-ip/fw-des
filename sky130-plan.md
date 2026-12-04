@@ -60,6 +60,23 @@ Status notes (newest last):
   This is the fixed ORFS version for §2. Fixed the liborfs config.mk parser for `+=`
   (sky130hd's DONT_USE_CELLS). gcd sky130hd @1.1 ns: 485 cells, 4292 µm²,
   WNS −2.45 ns (ORFS rules: ≤5056 µm², WNS ≥ −2.29 without our 0.29 ns latency). 25 s.
+- 2026-12-04 PDK source (owner session): the platform data now comes from the
+  edapack openroad-bin release instead of an ORFS checkout. Each release
+  ships `openroad-pdk-<pdk>.tar.gz` beside the binary (26Q4-2219's are from
+  ORFS 528ad3d); fw-des `ivpm.yaml` adds `openroad-pdk-sky130` (gh-rls,
+  `file:` asset, `dep-set: default-dev`) and `orfs.sky130hd.Platform` /
+  `SramMacro` default to `${{ env.IVPM_PACKAGES }}/openroad-pdk-sky130`
+  (`pdk_dir` param). liborfs no longer clones OpenROAD-flow-scripts, the
+  `build_platform.py` copies and the 220 MB `share/` trees are gone, and the
+  bundled ORFS scripts are refreshed by hand with
+  `tools/refresh_orfs_scripts.py --orfs <checkout>`. The sky130ram LEF
+  cleanup moves into the openroad-bin release build
+  (`scripts/clean_sky130ram_lef.py`); until a release carries it, SramMacro
+  cleans the LEF into its rundir and says so. ivpm fix (checkout
+  `~/projects/edapack/ivpm`, main): an explicit `file:` naming one
+  platform-neutral asset now selects it instead of the source archive.
+  Checked: ref-ao synth report unchanged (18212 µm², WNS −1528) and the
+  ref-po-sram u40 floorplan passes with the release LEF. Not committed.
 
 - 2026-12-04 L2: `orfs.SynthReport` (liborfs `orfs_synth_report.py`, flow.dv):
   loads 1_synth.odb + 1_synth.sdc via ORFS `load.tcl` (ideal clocks, no

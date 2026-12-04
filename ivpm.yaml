@@ -66,6 +66,16 @@ package:
     - name: dv-flow-liborfs
       url: https://github.com/dv-flow/dv-flow-liborfs.git
       dep-set: default-dev
+    # sky130 PDK data (sky130hd cells + sky130ram macros) from the edapack
+    # openroad-bin release; orfs.sky130hd.Platform defaults to
+    # ${IVPM_PACKAGES}/openroad-pdk-sky130.
+    - name: openroad-pdk-sky130
+      url: https://github.com/EDAPack/openroad-bin
+      src: gh-rls
+      file: openroad-pdk-sky130.tar.gz
+      dep-set: default-dev
+      cache: true
+      prerelease: true
 
     # Tools
     - name: verilator
