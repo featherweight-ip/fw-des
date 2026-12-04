@@ -61,6 +61,11 @@ package:
     - name: dv-flow-libsynth
       url: https://github.com/dv-flow/dv-flow-libsynth.git
       dep-set: default-dev
+    # ASIC measurement (sky130-plan.md): ORFS flow, openroad-bin and the
+    # QoR compare task. A git checkout, edited in packages/.
+    - name: dv-flow-liborfs
+      url: https://github.com/dv-flow/dv-flow-liborfs.git
+      dep-set: default-dev
 
     # Tools
     - name: verilator

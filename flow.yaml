@@ -34,6 +34,8 @@ package:
   - fw.hdl.rt.sv
   - fw.hdl.fe.sv
   - synth.yosys
+  - orfs
+  - orfs.sky130hd
 
   fragments:
   - src/ref/flow.yaml
@@ -46,6 +48,8 @@ package:
   - tests/eq/flow.yaml
   - tests/q1/flow.yaml
   - syn/flow.yaml
+  - syn/sky130/flow.yaml
+  - syn/sky130/pnr.yaml
 
   tasks:
   # The RTL slot holds the lowered fw_des (src/rtl, rounds_per_cycle 0).

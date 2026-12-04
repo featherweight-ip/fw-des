@@ -8,6 +8,7 @@ ready/valid pins, verified side by side against the reference core.
 Plan, assessment and status: [des-plan.md](des-plan.md). The abstraction: [des-abstraction.md](des-abstraction.md); the PPA plan: [ppa-plan.md](ppa-plan.md).
 
 Results: [syn/comparison.md](syn/comparison.md), one page comparing the lowered `fw_des::run()` (zuspec-synth) against the hand-coded reference RTL and XLS on ECP5. In short: iterative shape -30% LUT4 / -49% FF at the same Fmax as area_opt; pipelined shape at area parity with perf_opt and +12% Fmax.
+On the sky130 ASIC PDK (placed, routed, with power): [syn/comparison-sky130.md](syn/comparison-sky130.md). Same rankings: iterative -9% area / -49% FF / -20% power at ref-ao's period; pipelined -23% area, -15% period, -33% power vs perf_opt.
 
 ## Layout
 

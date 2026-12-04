@@ -1,0 +1,253 @@
+# yaml-language-server: $schema=https://dv-flow.github.io/flow.dv.schema.json
+#
+# sky130hd measurement flow (sky130-plan.md): each row goes through
+# dv-flow-liborfs's orfs.Synth (ORFS scripts, yosys + abc at the row's clock)
+# and orfs.SynthReport (OpenSTA on the synthesized netlist; tier A, no
+# placement), which writes qor.json. Corner tt_025C_1v80. One SDC for all rows
+# (constraint.sdc: period from clock_period_ps, 20% I/O delays). Every row's
+# sources go through sv2v first (Sv2v, sv2v.py): yosys's own reader rejects
+# package imports in module headers.
+#   dfm run sky130-ref-ao-report   ref-ao (des_ao_rv) post-synthesis qor.json
+#   dfm run -j 8 syn-sky130        every row (D1) -> orfs.Compare compare.md
+#   dfm run -j 4 syn-sky130-fast   the rows without unrolled rounds
+fragment:
+  tasks:
+  - name: Sv2v
+    desc: One Verilog file from a row's SV sources (sv2v.py)
+    consumes:
+    - filetype: verilogSource
+    - filetype: systemVerilogSource
+    passthrough: none
+    with:
+      top:
+        type: str
+        value: ""
+    shell: pytask
+    run: sv2v.py::Sv2v
+
+  - name: sky130-pdk
+    uses: orfs.sky130hd.Platform
+
+  - name: sky130-sdc
+    uses: std.FileSet
+    with:
+      type: sdc
+      include: constraint.sdc
+
+  - name: sky130-ref-ao-v
+    uses: Sv2v
+    needs: [ref-ao]
+    with: {top: des_ao_rv}
+  - name: sky130-ref-ao-design
+    uses: orfs.DesignConfig
+    needs: [sky130-ref-ao-v, sky130-sdc]
+    with:
+      design_name: des_ao_rv
+      design_nickname: ref-ao
+      clock_period_ps: 5000
+  - name: sky130-ref-ao-synth
+    uses: orfs.Synth
+    needs: [sky130-pdk, sky130-ref-ao-design]
+  - name: sky130-ref-ao-report
+    uses: orfs.SynthReport
+    needs: [sky130-pdk, sky130-ref-ao-design, sky130-ref-ao-synth]
+
+
+  # D1: every row post-synthesis (tier A) at one 5 ns target (ORFS synth is
+  # clock-independent; the clock grid is D2). ref-po's FIFO lands in flip-flops
+  # (no LUT-RAM on ASIC), so ref-po = ref-po-ff here.
+  #   dfm run -j 4 syn-sky130   -> rundir/org.fwip.des.syn-sky130/compare.{md,csv,json}
+
+  - name: sky130-ref-po-v
+    uses: Sv2v
+    needs: [ref-po]
+    with: {top: des_po_rv}
+  - name: sky130-ref-po-design
+    uses: orfs.DesignConfig
+    needs: [sky130-ref-po-v, sky130-sdc]
+    with: {design_name: des_po_rv, design_nickname: ref-po, clock_period_ps: 5000}
+  - name: sky130-ref-po-synth
+    uses: orfs.Synth
+    needs: [sky130-pdk, sky130-ref-po-design]
+  - name: sky130-ref-po-report
+    uses: orfs.SynthReport
+    needs: [sky130-pdk, sky130-ref-po-design, sky130-ref-po-synth]
+  - name: sky130-bare-ao-v
+    uses: Sv2v
+    needs: [syn-bare-ao-src]
+    with: {top: des}
+  - name: sky130-bare-ao-design
+    uses: orfs.DesignConfig
+    needs: [sky130-bare-ao-v, sky130-sdc]
+    with: {design_name: des, design_nickname: bare-ao, clock_period_ps: 5000}
+  - name: sky130-bare-ao-synth
+    uses: orfs.Synth
+    needs: [sky130-pdk, sky130-bare-ao-design]
+  - name: sky130-bare-ao-report
+    uses: orfs.SynthReport
+    needs: [sky130-pdk, sky130-bare-ao-design, sky130-bare-ao-synth]
+  - name: sky130-bare-po-v
+    uses: Sv2v
+    needs: [syn-bare-po-src]
+    with: {top: des}
+  - name: sky130-bare-po-design
+    uses: orfs.DesignConfig
+    needs: [sky130-bare-po-v, sky130-sdc]
+    with: {design_name: des, design_nickname: bare-po, clock_period_ps: 5000}
+  - name: sky130-bare-po-synth
+    uses: orfs.Synth
+    needs: [sky130-pdk, sky130-bare-po-design]
+  - name: sky130-bare-po-report
+    uses: orfs.SynthReport
+    needs: [sky130-pdk, sky130-bare-po-design, sky130-bare-po-synth]
+  - name: sky130-rpc1-v
+    uses: Sv2v
+    needs: [rtl-rpc1-opt]
+    with: {top: fw_des_rtl}
+  - name: sky130-rpc1-design
+    uses: orfs.DesignConfig
+    needs: [sky130-rpc1-v, sky130-sdc]
+    with: {design_name: fw_des_rtl, design_nickname: rpc1, clock_period_ps: 5000}
+  - name: sky130-rpc1-synth
+    uses: orfs.Synth
+    needs: [sky130-pdk, sky130-rpc1-design]
+  - name: sky130-rpc1-report
+    uses: orfs.SynthReport
+    needs: [sky130-pdk, sky130-rpc1-design, sky130-rpc1-synth]
+  - name: sky130-rpc2-v
+    uses: Sv2v
+    needs: [rtl-rpc2]
+    with: {top: fw_des_rtl}
+  - name: sky130-rpc2-design
+    uses: orfs.DesignConfig
+    needs: [sky130-rpc2-v, sky130-sdc]
+    with: {design_name: fw_des_rtl, design_nickname: rpc2, clock_period_ps: 5000}
+  - name: sky130-rpc2-synth
+    uses: orfs.Synth
+    needs: [sky130-pdk, sky130-rpc2-design]
+  - name: sky130-rpc2-report
+    uses: orfs.SynthReport
+    needs: [sky130-pdk, sky130-rpc2-design, sky130-rpc2-synth]
+  - name: sky130-rpc4-v
+    uses: Sv2v
+    needs: [rtl-rpc4]
+    with: {top: fw_des_rtl}
+  - name: sky130-rpc4-design
+    uses: orfs.DesignConfig
+    needs: [sky130-rpc4-v, sky130-sdc]
+    with: {design_name: fw_des_rtl, design_nickname: rpc4, clock_period_ps: 5000}
+  - name: sky130-rpc4-synth
+    uses: orfs.Synth
+    needs: [sky130-pdk, sky130-rpc4-design]
+  - name: sky130-rpc4-report
+    uses: orfs.SynthReport
+    needs: [sky130-pdk, sky130-rpc4-design, sky130-rpc4-synth]
+  - name: sky130-rpc8-v
+    uses: Sv2v
+    needs: [rtl-rpc8]
+    with: {top: fw_des_rtl}
+  - name: sky130-rpc8-design
+    uses: orfs.DesignConfig
+    needs: [sky130-rpc8-v, sky130-sdc]
+    with: {design_name: fw_des_rtl, design_nickname: rpc8, clock_period_ps: 5000}
+  - name: sky130-rpc8-synth
+    uses: orfs.Synth
+    needs: [sky130-pdk, sky130-rpc8-design]
+  - name: sky130-rpc8-report
+    uses: orfs.SynthReport
+    needs: [sky130-pdk, sky130-rpc8-design, sky130-rpc8-synth]
+  - name: sky130-rpc0-opt-v
+    uses: Sv2v
+    needs: [rtl-rpc0-opt]
+    with: {top: fw_des_rtl}
+  - name: sky130-rpc0-opt-design
+    uses: orfs.DesignConfig
+    needs: [sky130-rpc0-opt-v, sky130-sdc]
+    with: {design_name: fw_des_rtl, design_nickname: rpc0-opt, clock_period_ps: 5000}
+  - name: sky130-rpc0-opt-synth
+    uses: orfs.Synth
+    needs: [sky130-pdk, sky130-rpc0-opt-design]
+  - name: sky130-rpc0-opt-report
+    uses: orfs.SynthReport
+    needs: [sky130-pdk, sky130-rpc0-opt-design, sky130-rpc0-opt-synth]
+  - name: sky130-rpc0-pl9-skid-v
+    uses: Sv2v
+    needs: [rtl-rpc0-pl9-skid]
+    with: {top: fw_des_rtl}
+  - name: sky130-rpc0-pl9-skid-design
+    uses: orfs.DesignConfig
+    needs: [sky130-rpc0-pl9-skid-v, sky130-sdc]
+    with: {design_name: fw_des_rtl, design_nickname: rpc0-pl9-skid, clock_period_ps: 5000}
+  - name: sky130-rpc0-pl9-skid-synth
+    uses: orfs.Synth
+    needs: [sky130-pdk, sky130-rpc0-pl9-skid-design]
+  - name: sky130-rpc0-pl9-skid-report
+    uses: orfs.SynthReport
+    needs: [sky130-pdk, sky130-rpc0-pl9-skid-design, sky130-rpc0-pl9-skid-synth]
+  - name: sky130-q1-round-v
+    uses: Sv2v
+    needs: [q1-top-emit]
+    with: {top: des_q1_round}
+  - name: sky130-q1-round-design
+    uses: orfs.DesignConfig
+    needs: [sky130-q1-round-v, sky130-sdc]
+    with: {design_name: des_q1_round, design_nickname: q1-round, clock_period_ps: 5000}
+  - name: sky130-q1-round-synth
+    uses: orfs.Synth
+    needs: [sky130-pdk, sky130-q1-round-design]
+  - name: sky130-q1-round-report
+    uses: orfs.SynthReport
+    needs: [sky130-pdk, sky130-q1-round-design, sky130-q1-round-synth]
+  - name: sky130-rpc1-xls-v
+    uses: Sv2v
+    needs: [rtl-rpc1-xls]
+    with: {top: fw_des_rtl}
+  - name: sky130-rpc1-xls-design
+    uses: orfs.DesignConfig
+    needs: [sky130-rpc1-xls-v, sky130-sdc]
+    with: {design_name: fw_des_rtl, design_nickname: rpc1-xls, clock_period_ps: 5000}
+  - name: sky130-rpc1-xls-synth
+    uses: orfs.Synth
+    needs: [sky130-pdk, sky130-rpc1-xls-design]
+  - name: sky130-rpc1-xls-report
+    uses: orfs.SynthReport
+    needs: [sky130-pdk, sky130-rpc1-xls-design, sky130-rpc1-xls-synth]
+  - name: sky130-q1-round-xls-v
+    uses: Sv2v
+    needs: [q1-top-emit-xls]
+    with: {top: des_q1_round}
+  - name: sky130-q1-round-xls-design
+    uses: orfs.DesignConfig
+    needs: [sky130-q1-round-xls-v, sky130-sdc]
+    with: {design_name: des_q1_round, design_nickname: q1-round-xls, clock_period_ps: 5000}
+  - name: sky130-q1-round-xls-synth
+    uses: orfs.Synth
+    needs: [sky130-pdk, sky130-q1-round-xls-design]
+  - name: sky130-q1-round-xls-report
+    uses: orfs.SynthReport
+    needs: [sky130-pdk, sky130-q1-round-xls-design, sky130-q1-round-xls-synth]
+
+  - name: syn-sky130
+    uses: orfs.Compare
+    needs: [sky130-ref-ao-report, sky130-ref-po-report, sky130-bare-ao-report, sky130-bare-po-report, sky130-rpc1-report, sky130-rpc2-report, sky130-rpc4-report, sky130-rpc8-report, sky130-rpc0-opt-report, sky130-rpc0-pl9-skid-report, sky130-q1-round-report, sky130-rpc1-xls-report, sky130-q1-round-xls-report]
+    with:
+      rows:
+      - {task: sky130-ref-ao-report, name: ref-ao, role: reference, cycles_per_block: 17}
+      - {task: sky130-ref-po-report, name: ref-po, cycles_per_block: 1}
+      - {task: sky130-bare-ao-report, name: bare-ao, cycles_per_block: 16}
+      - {task: sky130-bare-po-report, name: bare-po, cycles_per_block: 1}
+      - {task: sky130-rpc1-report, name: rpc1, cycles_per_block: 17}
+      - {task: sky130-rpc2-report, name: rpc2, cycles_per_block: 9}
+      - {task: sky130-rpc4-report, name: rpc4, cycles_per_block: 5}
+      - {task: sky130-rpc8-report, name: rpc8, cycles_per_block: 3}
+      - {task: sky130-rpc0-opt-report, name: rpc0-opt, cycles_per_block: 2}
+      - {task: sky130-rpc0-pl9-skid-report, name: rpc0-pl9-skid, cycles_per_block: 1}
+      - {task: sky130-q1-round-report, name: q1-round, cycles_per_block: 17}
+      - {task: sky130-rpc1-xls-report, name: rpc1-xls, cycles_per_block: 1}
+      - {task: sky130-q1-round-xls-report, name: q1-round-xls, cycles_per_block: 17}
+
+  # The rows that synthesize in minutes (no unrolled rounds); syn-sky130 runs all.
+  - name: syn-sky130-fast
+    consumes: none
+    passthrough: none
+    needs: [sky130-ref-ao-report, sky130-ref-po-report, sky130-bare-ao-report, sky130-bare-po-report, sky130-rpc1-report, sky130-rpc0-pl9-skid-report, sky130-q1-round-report, sky130-q1-round-xls-report]

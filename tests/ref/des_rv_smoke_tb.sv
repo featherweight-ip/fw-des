@@ -7,8 +7,14 @@
 //   +seed=<n>  +valid_pct=<0..100>  +ready_pct=<0..100>
 //   +grouped                                     all encrypts, then all decrypts
 //                                                (des_po_rv streams 1/cycle)
+//   +define+DES_TB_HALF=<t>   half clock period (default 5; set the time unit
+//                             with the simulator, e.g. verilator --timescale 1ns/1ps)
+//   +define+DES_TB_VCD=\"f.vcd\"   dump the DUT to f.vcd (power, syn/sky130/make_vcd.sh)
 `ifndef DES_RV_DUT
 `define DES_RV_DUT des_ao_rv
+`endif
+`ifndef DES_TB_HALF
+`define DES_TB_HALF 5
 `endif
 
 module des_rv_smoke_tb;
@@ -17,7 +23,7 @@ module des_rv_smoke_tb;
     `include "des_vectors.svh"
 
     logic clock = 0, reset = 1;
-    always #5 clock = ~clock;
+    always #(`DES_TB_HALF) clock = ~clock;
 
     des_req_t req;
     logic     req_valid = 0, req_ready;
@@ -25,6 +31,9 @@ module des_rv_smoke_tb;
     logic     rsp_valid, rsp_ready = 0;
 
     `DES_RV_DUT u_dut (.*);
+`ifdef DES_TB_VCD
+    initial begin $dumpfile(`DES_TB_VCD); $dumpvars(0, u_dut); end
+`endif
 
     logic [183:0] vec [DES_NVEC] = DES_VEC;
     des_req_t     reqs [$];
